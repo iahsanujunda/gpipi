@@ -64,6 +64,32 @@ export function useUpdateWallet() {
   })
 }
 
+function useFundingMutation(id, mutationFn) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: walletKeys.all })
+      queryClient.invalidateQueries({ queryKey: walletKeys.detail(id) })
+      queryClient.invalidateQueries({ queryKey: walletKeys.transactions(id) })
+    },
+  })
+}
+
+export function useMarkFunding(id) {
+  return useFundingMutation(id, (funding) => apiFetch(`/api/accounts/${id}/funding`, {
+    method: 'POST',
+    body: funding,
+  }))
+}
+
+export function useUnmarkFunding(id) {
+  return useFundingMutation(id, (expenseId) => apiFetch(
+    `/api/accounts/${id}/funding/${expenseId}`,
+    { method: 'DELETE' },
+  ))
+}
+
 export function useRecordMovement() {
   const queryClient = useQueryClient()
   return useMutation({

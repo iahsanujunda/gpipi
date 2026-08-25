@@ -4,6 +4,7 @@ import io.ktor.client.call.body
 import io.ktor.client.plugins.cookies.HttpCookies
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
+import io.ktor.client.request.delete
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
@@ -71,7 +72,7 @@ class AccountRoutesTest {
     fun `GET accounts exposes derived balances and budget counts`() = testApplication {
         val id = UUID.randomUUID()
         coEvery { service.listAccounts() } returns listOf(
-            AccountRecord(id, "Everyday", "Daily spending", -5_000, 3),
+            AccountRecord(id, "Everyday", "Daily spending", -5_000, 3, "CASH", null, null),
         )
         boot()
         val client = apiClient()
@@ -84,7 +85,97 @@ class AccountRoutesTest {
         assertEquals(id.toString(), account["id"]?.jsonPrimitive?.content)
         assertEquals("-5000", account["balance"]?.jsonPrimitive?.content)
         assertEquals("3", account["assignedBudgetCount"]?.jsonPrimitive?.content)
+        assertEquals("CASH", account["kind"]?.jsonPrimitive?.content)
     }
+
+    @Test
+    fun `POST funding uses authenticated actor and reports concurrent outcomes`() =
+        testApplication {
+            val accountId = UUID.randomUUID()
+            val markedId = UUID.randomUUID()
+            val existingId = UUID.randomUUID()
+            coEvery {
+                service.markFunding(
+                    accountId,
+                    listOf(markedId.toString(), existingId.toString()),
+                    "2026-06-14",
+                    "U-web",
+                )
+            } returns FundingResult.Marked(
+                marked = listOf(markedId),
+                alreadyMarked = listOf(
+                    ExistingFundingRecord(existingId, java.time.LocalDate.parse("2026-06-12")),
+                ),
+            )
+            boot()
+            val client = apiClient()
+            client.post("/test/login")
+
+            val response = client.post("/api/accounts/$accountId/funding") {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    MarkFundingRequest(
+                        expenseIds = listOf(markedId.toString(), existingId.toString()),
+                        fundedOn = "2026-06-14",
+                    ),
+                )
+            }
+            val body = response.body<JsonObject>()
+
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals(markedId.toString(), (body["marked"] as JsonArray).single().jsonPrimitive.content)
+            val already = (body["alreadyMarked"] as JsonArray).single() as JsonObject
+            assertEquals(existingId.toString(), already["expenseId"]?.jsonPrimitive?.content)
+            assertEquals("2026-06-12", already["fundedOn"]?.jsonPrimitive?.content)
+        }
+
+    @Test
+    fun `DELETE funding maps a no-op removal to no content`() = testApplication {
+        val accountId = UUID.randomUUID()
+        val expenseId = UUID.randomUUID()
+        coEvery { service.unmarkFunding(accountId, expenseId.toString()) } returns
+            FundingResult.Removed
+        boot()
+        val client = apiClient()
+        client.post("/test/login")
+
+        val response = client.delete("/api/accounts/$accountId/funding/$expenseId")
+
+        assertEquals(HttpStatusCode.NoContent, response.status)
+    }
+
+    @Test
+    fun `POST funding maps wallet kind ownership and future date guards to bad request`() =
+        testApplication {
+            val accountId = UUID.randomUUID()
+            val expenseId = UUID.randomUUID()
+            val messages = listOf(
+                "Funding marks are only available for credit-card wallets.",
+                "Every expense must exist and belong to this wallet.",
+                "Future set-aside dates are not allowed.",
+            )
+            coEvery {
+                service.markFunding(accountId, listOf(expenseId.toString()), any(), "U-web")
+            } returnsMany messages.map(FundingResult::Invalid)
+            boot()
+            val client = apiClient()
+            client.post("/test/login")
+
+            messages.forEachIndexed { index, message ->
+                val response = client.post("/api/accounts/$accountId/funding") {
+                    contentType(ContentType.Application.Json)
+                    setBody(
+                        MarkFundingRequest(
+                            expenseIds = listOf(expenseId.toString()),
+                            fundedOn = if (index == 2) "2026-07-30" else "2026-06-14",
+                        ),
+                    )
+                }
+
+                assertEquals(HttpStatusCode.BadRequest, response.status)
+                assertEquals(message, response.body<JsonObject>()["message"]?.jsonPrimitive?.content)
+            }
+        }
 
     @Test
     fun `POST preview maps shared validation failure to bad request`() = testApplication {

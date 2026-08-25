@@ -1,20 +1,26 @@
 package me.gpipi.account
 
 import java.nio.charset.StandardCharsets
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.util.Base64
 import java.util.UUID
 import me.gpipi.expense.expenseDescription
 import me.gpipi.generated.db.base.public1.Account
+import me.gpipi.generated.db.base.public1.Expense
+import me.gpipi.generated.db.base.public1.ExpenseFunding
 import me.gpipi.generated.db.base.public1.MoneyMovement
 import org.jetbrains.exposed.v1.core.IntegerColumnType
 import org.jetbrains.exposed.v1.core.IColumnType
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.java.UUIDColumnType
 import org.jetbrains.exposed.v1.core.statements.StatementType
 import org.jetbrains.exposed.v1.javatime.JavaOffsetDateTimeColumnType
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.insertIgnore
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.update
@@ -25,6 +31,9 @@ data class AccountRecord(
     val description: String?,
     val balance: Long,
     val assignedBudgetCount: Int,
+    val kind: String,
+    val unfundedAmount: Long?,
+    val unfundedCount: Int?,
 )
 
 data class AssignedBudgetRecord(
@@ -65,6 +74,7 @@ sealed interface AccountTransactionRecord {
         val description: String?,
         val categoryName: String,
         val note: String?,
+        val fundedOn: LocalDate?,
     ) : AccountTransactionRecord
 
     data class Movement(
@@ -95,12 +105,13 @@ class AccountRepository {
             .limit(1)
             .any()
 
-    fun create(name: String, description: String?): UUID {
+    fun create(name: String, description: String?, kind: String): UUID {
         val id = UUID.randomUUID()
         Account.insert {
             it[Account.id] = id
             it[Account.name] = name
             it[Account.description] = description
+            it[Account.kind] = kind
         }
         return id
     }
@@ -109,13 +120,41 @@ class AccountRepository {
         id: UUID,
         name: String,
         description: String?,
+        kind: String,
         updatedAt: OffsetDateTime,
     ): Boolean =
         Account.update({ Account.id eq id }) {
             it[Account.name] = name
             it[Account.description] = description
+            it[Account.kind] = kind
             it[Account.updatedAt] = updatedAt
         } > 0
+
+    fun expenseAccounts(expenseIds: Collection<UUID>): Map<UUID, UUID> =
+        Expense
+            .select(Expense.id, Expense.accountId)
+            .where { Expense.id inList expenseIds }
+            .associate { it[Expense.id] to it[Expense.accountId] }
+
+    fun insertFundingIgnore(
+        expenseId: UUID,
+        fundedOn: LocalDate,
+        markedByUserId: String,
+    ): Boolean =
+        ExpenseFunding.insertIgnore {
+            it[ExpenseFunding.expenseId] = expenseId
+            it[ExpenseFunding.fundedOn] = fundedOn
+            it[ExpenseFunding.markedByUserId] = markedByUserId
+        }.insertedCount == 1
+
+    fun fundingFor(expenseIds: Collection<UUID>): Map<UUID, LocalDate> =
+        ExpenseFunding
+            .select(ExpenseFunding.expenseId, ExpenseFunding.fundedOn)
+            .where { ExpenseFunding.expenseId inList expenseIds }
+            .associate { it[ExpenseFunding.expenseId] to it[ExpenseFunding.fundedOn] }
+
+    fun removeFunding(expenseId: UUID): Boolean =
+        ExpenseFunding.deleteWhere { ExpenseFunding.expenseId eq expenseId } > 0
 
     fun listAssignedBudgets(accountId: UUID): List<AssignedBudgetRecord> {
         val transaction = checkNotNull(TransactionManager.currentOrNull())
@@ -231,10 +270,12 @@ class AccountRepository {
                     c.name as category_name,
                     null::text as direction,
                     null::uuid as counterparty_account_id,
-                    null::text as counterparty_name
+                    null::text as counterparty_name,
+                    f.funded_on
                 from expense e
                 join category c on c.id = e.category_id
                 join inbound_message im on im.id = e.inbound_message_id
+                left join expense_funding f on f.expense_id = e.id
                 where e.account_id = ?
 
                 union all
@@ -252,7 +293,8 @@ class AccountRepository {
                     case when m.to_account_id = ? then 'INCOMING' else 'OUTGOING' end as direction,
                     case when m.to_account_id = ? then m.from_account_id else m.to_account_id end
                         as counterparty_account_id,
-                    coalesce(counterparty.name, 'External account') as counterparty_name
+                    coalesce(counterparty.name, 'External account') as counterparty_name,
+                    null::date as funded_on
                 from money_movement m
                 left join account counterparty
                     on counterparty.id =
@@ -308,6 +350,7 @@ class AccountRepository {
                                 ),
                                 categoryName = rs.getString("category_name"),
                                 note = rs.getString("note"),
+                                fundedOn = rs.getObject("funded_on", LocalDate::class.java),
                             ),
                         )
 
@@ -368,10 +411,13 @@ class AccountRepository {
                 a.id,
                 a.name,
                 a.description,
+                a.kind,
                 coalesce(budget_counts.assigned_budget_count, 0) as assigned_budget_count,
                 coalesce(incoming.total, 0)
                   - coalesce(outgoing.total, 0)
-                  - coalesce(spending.total, 0) as balance
+                  - coalesce(spending.total, 0) as balance,
+                coalesce(funding.unfunded_amount, 0) as unfunded_amount,
+                coalesce(funding.unfunded_count, 0) as unfunded_count
             from account a
             left join (
                 select account_id, count(*) as assigned_budget_count
@@ -396,6 +442,16 @@ class AccountRepository {
                 from expense
                 group by account_id
             ) spending on spending.account_id = a.id
+            left join (
+                select
+                    e.account_id,
+                    coalesce(sum(e.amount) filter (where f.expense_id is null), 0)
+                        as unfunded_amount,
+                    count(*) filter (where f.expense_id is null) as unfunded_count
+                from expense e
+                left join expense_funding f on f.expense_id = e.id
+                group by e.account_id
+            ) funding on funding.account_id = a.id
             $where
             order by lower(a.name), a.id
             """.trimIndent(),
@@ -403,6 +459,7 @@ class AccountRepository {
         ) { rs ->
             buildList {
                 while (rs.next()) {
+                    val kind = rs.getString("kind")
                     add(
                         AccountRecord(
                             id = rs.getObject("id", UUID::class.java),
@@ -410,6 +467,11 @@ class AccountRepository {
                             description = rs.getString("description"),
                             balance = rs.getLong("balance"),
                             assignedBudgetCount = rs.getInt("assigned_budget_count"),
+                            kind = kind,
+                            unfundedAmount = rs.getLong("unfunded_amount")
+                                .takeIf { kind == "CARD" },
+                            unfundedCount = rs.getInt("unfunded_count")
+                                .takeIf { kind == "CARD" },
                         ),
                     )
                 }

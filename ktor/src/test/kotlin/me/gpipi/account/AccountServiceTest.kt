@@ -10,6 +10,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
@@ -34,8 +35,35 @@ class AccountServiceTest : PersistenceTest() {
         clock = fixedClock,
     )
 
-    private suspend fun account(name: String): UUID =
-        dbQuery(db) { insertTestAccount(name) }
+    private suspend fun account(name: String, kind: String = "CASH"): UUID =
+        dbQuery(db) { insertTestAccount(name, kind) }
+
+    private suspend fun expense(
+        accountId: UUID,
+        amount: Long,
+        merchant: String,
+    ): UUID = dbQuery(db) {
+        val category = insertTestCategory(
+            name = "Card spending ${UUID.randomUUID()}",
+            accountId = accountId,
+        )
+        val inbound = InboundRepository().captureOrSkip(
+            "Ev-${UUID.randomUUID()}",
+            "U1",
+            "C1",
+            "$amount $merchant",
+            "1751700000.000100",
+        )!!
+        ExpenseRepository().insert(
+            inboundMessageId = inbound,
+            userId = "U1",
+            amount = amount,
+            currency = "JPY",
+            merchant = merchant,
+            note = null,
+            categoryId = category,
+        )
+    }
 
     private fun input(
         from: UUID? = null,
@@ -213,5 +241,119 @@ class AccountServiceTest : PersistenceTest() {
         assertEquals(5, ids.distinct().size)
         assertNotEquals(first.items.last().id, second.items.first().id)
         assertEquals(null, third.nextCursor)
+    }
+
+    @Test
+    fun `card funding marks drive summary and expense state without changing balance`() =
+        runBlocking {
+            val card = account("JCB card", "CARD")
+            val openRouter = expense(card, 4_200, "OpenRouter")
+            val supabase = expense(card, 3_600, "Supabase")
+            val balanceBefore = service.listAccounts().single().balance
+
+            val marked = assertIs<FundingResult.Marked>(
+                service.markFunding(
+                    accountId = card,
+                    expenseIds = listOf(openRouter.toString()),
+                    fundedOn = "2026-06-14",
+                    actorId = "U1",
+                ),
+            )
+
+            assertEquals(listOf(openRouter), marked.marked)
+            assertEquals(emptyList(), marked.alreadyMarked)
+            val account = service.listAccounts().single()
+            assertEquals("CARD", account.kind)
+            assertEquals(3_600L, account.unfundedAmount)
+            assertEquals(1, account.unfundedCount)
+            assertEquals(balanceBefore, account.balance)
+            assertEquals(0L, dbQuery(db) { MoneyMovement.selectAll().count() })
+
+            val rows = assertIs<AccountTransactionsResult.Found>(
+                service.transactions(card, limit = 50, cursor = null),
+            ).items.filterIsInstance<AccountTransactionRecord.Expense>().associateBy { it.id }
+            assertEquals(java.time.LocalDate.parse("2026-06-14"), rows.getValue(openRouter).fundedOn)
+            assertNull(rows.getValue(supabase).fundedOn)
+
+            val repeated = assertIs<FundingResult.Marked>(
+                service.markFunding(
+                    card,
+                    listOf(openRouter.toString()),
+                    "2026-06-20",
+                    "U2",
+                ),
+            )
+            assertEquals(emptyList(), repeated.marked)
+            assertEquals(
+                ExistingFundingRecord(openRouter, java.time.LocalDate.parse("2026-06-14")),
+                repeated.alreadyMarked.single(),
+            )
+
+            assertIs<FundingResult.Removed>(service.unmarkFunding(card, openRouter.toString()))
+            assertIs<FundingResult.Removed>(service.unmarkFunding(card, openRouter.toString()))
+            val unmarked = service.listAccounts().single()
+            assertEquals(7_800L, unmarked.unfundedAmount)
+            assertEquals(2, unmarked.unfundedCount)
+        }
+
+    @Test
+    fun `funding rejects future cash-wallet and cross-wallet requests`() = runBlocking {
+        val card = account("JCB card", "CARD")
+        val otherCard = account("Visa card", "CARD")
+        val cash = account("Household")
+        val cardExpense = expense(card, 4_200, "OpenRouter")
+        val cashExpense = expense(cash, 2_000, "Cash purchase")
+
+        assertEquals(
+            "Future set-aside dates are not allowed.",
+            assertIs<FundingResult.Invalid>(
+                service.markFunding(
+                    card,
+                    listOf(cardExpense.toString()),
+                    "2026-07-30",
+                    "U1",
+                ),
+            ).message,
+        )
+        assertIs<FundingResult.Invalid>(
+            service.markFunding(cash, listOf(cashExpense.toString()), "2026-06-14", "U1"),
+        )
+        assertIs<FundingResult.Invalid>(
+            service.markFunding(otherCard, listOf(cardExpense.toString()), "2026-06-14", "U1"),
+        )
+        assertIs<FundingResult.Invalid>(service.unmarkFunding(cash, cashExpense.toString()))
+    }
+
+    @Test
+    fun `funding rejects empty oversized and malformed batches`() = runBlocking {
+        val card = account("JCB card", "CARD")
+
+        assertIs<FundingResult.Invalid>(
+            service.markFunding(card, emptyList(), "2026-06-14", "U1"),
+        )
+        assertIs<FundingResult.Invalid>(
+            service.markFunding(
+                card,
+                List(101) { UUID.randomUUID().toString() },
+                "2026-06-14",
+                "U1",
+            ),
+        )
+        assertIs<FundingResult.Invalid>(
+            service.markFunding(card, listOf("not-a-uuid"), "2026-06-14", "U1"),
+        )
+    }
+
+    @Test
+    fun `cash wallets expose null funding figures while empty cards expose zero`() = runBlocking {
+        account("Household")
+        account("JCB card", "CARD")
+
+        val accounts = service.listAccounts().associateBy { it.name }
+
+        assertNull(accounts.getValue("Household").unfundedAmount)
+        assertNull(accounts.getValue("Household").unfundedCount)
+        assertEquals(0L, accounts.getValue("JCB card").unfundedAmount)
+        assertEquals(0, accounts.getValue("JCB card").unfundedCount)
     }
 }

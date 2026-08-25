@@ -49,6 +49,7 @@ function WalletSkeleton() {
 }
 
 function WalletCard({ onMoveMoney, wallet }) {
+  const card = wallet.kind === 'CARD'
   return (
     <Paper
       component="article"
@@ -108,7 +109,7 @@ function WalletCard({ onMoveMoney, wallet }) {
           </Stack>
           <Stack spacing={0.25} sx={{ mt: 'auto' }}>
             <Typography color="text.secondary" sx={{ fontSize: '0.6875rem', fontWeight: 700, letterSpacing: '0.08em' }}>
-              RECORDED BALANCE
+              {card ? 'NOT YET SET ASIDE' : 'RECORDED BALANCE'}
             </Typography>
             <Typography
               sx={{
@@ -119,8 +120,13 @@ function WalletCard({ onMoveMoney, wallet }) {
                 letterSpacing: '-0.035em',
               }}
             >
-              {formatMoney(wallet.balance)}
+              {formatMoney(card ? wallet.unfundedAmount : wallet.balance)}
             </Typography>
+            {card && (
+              <Typography color="text.secondary" variant="body2" sx={{ textAlign: 'right' }}>
+                {wallet.unfundedCount} {wallet.unfundedCount === 1 ? 'purchase' : 'purchases'}
+              </Typography>
+            )}
           </Stack>
         </Stack>
       </ButtonBase>

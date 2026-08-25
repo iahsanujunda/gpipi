@@ -2,6 +2,7 @@ import {
   Alert,
   Box,
   Button,
+  Checkbox,
   Chip,
   Paper,
   Skeleton,
@@ -13,6 +14,7 @@ import { ActivityIcon, MovementIcon } from '@/app/AppIcons'
 const dateFormatter = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
   month: 'short',
+  timeZone: 'Asia/Tokyo',
   year: 'numeric',
 })
 
@@ -25,6 +27,11 @@ function formatMoney(value) {
 function formatDate(value) {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? 'Unknown date' : dateFormatter.format(date)
+}
+
+function formatDateKey(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value ?? '')) return 'Unknown date'
+  return formatDate(`${value}T00:00:00+09:00`)
 }
 
 function transactionTitle(item) {
@@ -42,8 +49,10 @@ function transactionMetadata(item) {
   return description && description !== transactionTitle(item) ? description : item.note
 }
 
-function TransactionCard({ item }) {
+function TransactionCard({ item, onToggleSelect, onUnmark, selectionFull, selected, unmarking, walletKind }) {
   const movement = item.kind === 'MONEY_MOVEMENT'
+  const selectable = walletKind === 'CARD' && !movement && !item.fundedOn
+  const title = transactionTitle(item)
   return (
     <Paper
       component="article"
@@ -51,14 +60,26 @@ function TransactionCard({ item }) {
       variant="outlined"
       sx={{
         display: 'grid',
-        gridTemplateColumns: 'minmax(0, 1fr) auto',
-        gridTemplateAreas: '"description amount" "category amount" "date date"',
+        gridTemplateColumns: selectable ? 'auto minmax(0, 1fr) auto' : 'minmax(0, 1fr) auto',
+        gridTemplateAreas: selectable
+          ? '"select description amount" "select category amount" "select date date"'
+          : '"description amount" "category amount" "date date"',
         columnGap: 2,
         rowGap: 1,
         alignItems: 'center',
         p: 2.5,
+        borderColor: selected ? 'brandAccent.main' : 'divider',
       }}
     >
+      {selectable && (
+        <Checkbox
+          checked={selected}
+          disabled={!selected && selectionFull}
+          onChange={() => onToggleSelect(item)}
+          slotProps={{ input: { 'aria-label': `Select ${title}` } }}
+          sx={{ gridArea: 'select', alignSelf: 'start', ml: -1, mt: -1 }}
+        />
+      )}
       <Box role="cell" sx={{ gridArea: 'description', minWidth: 0 }}>
         <Typography
           sx={{
@@ -72,7 +93,7 @@ function TransactionCard({ item }) {
             WebkitLineClamp: 2,
           }}
         >
-          {transactionTitle(item)}
+          {title}
         </Typography>
       </Box>
       <Box role="cell" sx={{ gridArea: 'amount', alignSelf: 'start' }}>
@@ -107,12 +128,33 @@ function TransactionCard({ item }) {
             {transactionMetadata(item)}
           </Typography>
         )}
+        {walletKind === 'CARD' && !movement && item.fundedOn && (
+          <Stack direction="row" useFlexGap sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, pt: 0.5 }}>
+            <Chip
+              label={`Set aside on ${formatDateKey(item.fundedOn)}`}
+              size="small"
+              variant="outlined"
+              sx={{ borderColor: 'brandAccent.main', bgcolor: 'highlight.main' }}
+            />
+            <Button size="small" onClick={() => onUnmark(item)} loading={unmarking}>
+              Remove mark
+            </Button>
+          </Stack>
+        )}
       </Stack>
     </Paper>
   )
 }
 
-export default function WalletTransactions({ query }) {
+export default function WalletTransactions({
+  onToggleSelect = () => {},
+  onUnmark = () => {},
+  query,
+  selectedIds = new Set(),
+  selectionLimit = 100,
+  unmarkingId = null,
+  walletKind = 'CASH',
+}) {
   if (query.isPending) {
     return (
       <Stack role="status" aria-label="Loading wallet transactions" spacing={1.5}>
@@ -160,7 +202,18 @@ export default function WalletTransactions({ query }) {
   return (
     <Stack role="table" aria-label="Wallet transactions" spacing={1.5}>
       <Stack role="rowgroup" spacing={1.5}>
-        {items.map((item) => <TransactionCard key={`${item.kind}-${item.id}`} item={item} />)}
+        {items.map((item) => (
+          <TransactionCard
+            key={`${item.kind}-${item.id}`}
+            item={item}
+            onToggleSelect={onToggleSelect}
+            onUnmark={onUnmark}
+            selectionFull={selectedIds.size >= selectionLimit}
+            selected={selectedIds.has(item.id)}
+            unmarking={unmarkingId === item.id}
+            walletKind={walletKind}
+          />
+        ))}
       </Stack>
       {query.hasNextPage && (
         <Button

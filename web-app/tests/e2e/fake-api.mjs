@@ -4,6 +4,7 @@ const port = 18080
 const webOrigin = 'http://127.0.0.1:4173'
 const everydayAccountId = '90000000-0000-0000-0000-000000000001'
 const billsAccountId = '90000000-0000-0000-0000-000000000002'
+const cardAccountId = '90000000-0000-0000-0000-000000000003'
 const trainingProgramId = '60000000-0000-0000-0000-000000000001'
 const trainingWorkoutIds = [
   '61000000-0000-0000-0000-000000000001',
@@ -95,12 +96,21 @@ const accounts = [
     name: 'Everyday account',
     description: 'Groceries, transport, and everyday spending',
     balance: 28400,
+    kind: 'CASH',
   },
   {
     id: billsAccountId,
     name: 'Bills account',
     description: 'Fixed household obligations',
     balance: -120000,
+    kind: 'CASH',
+  },
+  {
+    id: cardAccountId,
+    name: 'JCB card',
+    description: null,
+    balance: -12300,
+    kind: 'CARD',
   },
 ]
 
@@ -128,6 +138,41 @@ const accountTransactions = new Map([
     },
   ]],
   [billsAccountId, []],
+  [cardAccountId, [
+    {
+      kind: 'EXPENSE',
+      id: '00000000-0000-0000-0000-000000000101',
+      occurredAt: '2026-06-18T09:00:00+09:00',
+      signedAmount: -4500,
+      merchant: 'Rental car',
+      description: 'Rental car',
+      categoryName: 'Card spending',
+      note: null,
+      fundedOn: null,
+    },
+    {
+      kind: 'EXPENSE',
+      id: '00000000-0000-0000-0000-000000000102',
+      occurredAt: '2026-06-14T09:00:00+09:00',
+      signedAmount: -3600,
+      merchant: 'Supabase',
+      description: 'Supabase',
+      categoryName: 'Card spending',
+      note: null,
+      fundedOn: null,
+    },
+    {
+      kind: 'EXPENSE',
+      id: '00000000-0000-0000-0000-000000000103',
+      occurredAt: '2026-06-12T09:00:00+09:00',
+      signedAmount: -4200,
+      merchant: 'OpenRouter',
+      description: 'OpenRouter',
+      categoryName: 'Card spending',
+      note: null,
+      fundedOn: null,
+    },
+  ]],
 ])
 
 const recordedMovements = new Map()
@@ -376,11 +421,20 @@ function nextMutationId() {
 }
 
 function accountResponse(account) {
+  const unfunded = account.kind === 'CARD'
+    ? (accountTransactions.get(account.id) ?? []).filter(
+        (item) => item.kind === 'EXPENSE' && !item.fundedOn,
+      )
+    : null
   return {
     ...account,
     assignedBudgetCount: budgets.filter(
       (budget) => budget.active && budget.accountId === account.id,
     ).length,
+    unfundedAmount: unfunded
+      ? unfunded.reduce((total, item) => total + Math.abs(item.signedAmount), 0)
+      : null,
+    unfundedCount: unfunded?.length ?? null,
   }
 }
 
@@ -604,7 +658,13 @@ createServer(async (request, response) => {
     }
     const id = `90000000-0000-0000-0000-${String(nextAccountId).padStart(12, '0')}`
     nextAccountId += 1
-    accounts.push({ id, name: body.name, description: body.description, balance: 0 })
+    accounts.push({
+      id,
+      name: body.name,
+      description: body.description,
+      balance: 0,
+      kind: body.kind,
+    })
     accountTransactions.set(id, [])
     sendJson(response, 201, { id })
     return
@@ -623,6 +683,41 @@ createServer(async (request, response) => {
       items: accountTransactions.get(account.id) ?? [],
       nextCursor: null,
     })
+    return
+  }
+
+  const fundingMatch = request.url?.match(
+    /^\/api\/accounts\/([^/?]+)\/funding(?:\/([^/?]+))?$/,
+  )
+  if (fundingMatch && request.method === 'POST' && !fundingMatch[2]) {
+    const body = await readJson(request)
+    const transactions = accountTransactions.get(fundingMatch[1]) ?? []
+    const marked = []
+    const alreadyMarked = []
+    body.expenseIds.forEach((expenseId) => {
+      const expense = transactions.find(
+        (item) => item.kind === 'EXPENSE' && item.id === expenseId,
+      )
+      if (expense.fundedOn) {
+        alreadyMarked.push({ expenseId, fundedOn: expense.fundedOn })
+      } else {
+        expense.fundedOn = body.fundedOn
+        marked.push(expenseId)
+      }
+    })
+    sendJson(response, 200, { marked, alreadyMarked })
+    return
+  }
+  if (fundingMatch && request.method === 'DELETE' && fundingMatch[2]) {
+    const expense = (accountTransactions.get(fundingMatch[1]) ?? []).find(
+      (item) => item.kind === 'EXPENSE' && item.id === fundingMatch[2],
+    )
+    if (expense) expense.fundedOn = null
+    response.writeHead(204, {
+      'Access-Control-Allow-Credentials': 'true',
+      'Access-Control-Allow-Origin': webOrigin,
+    })
+    response.end()
     return
   }
 

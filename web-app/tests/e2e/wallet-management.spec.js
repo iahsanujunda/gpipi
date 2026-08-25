@@ -169,10 +169,44 @@ test('creates a zero-balance wallet from the shared page action', async ({ page 
   await editor.getByRole('textbox', { name: 'Name' }).fill('Travel wallet')
   await editor.getByRole('textbox', { name: 'Description' }).fill('Trips and holidays')
   await editor.getByRole('button', { name: 'Review wallet' }).click()
-  await expect(editor.getByText('¥0 derived from recorded activity')).toBeVisible()
+  await expect(editor.getByText('Cash', { exact: true })).toBeVisible()
+  await expect(editor.getByText(/derived from recorded activity/i)).toHaveCount(0)
   await editor.getByRole('button', { name: 'Create wallet' }).click()
 
   await expect(page.getByRole('status')).toContainText('Travel wallet created')
   const travelCard = page.getByRole('article').filter({ hasText: 'Travel wallet' })
   await expect(travelCard).toContainText('¥0')
+})
+
+test('marks several card purchases set aside with one backdated date', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 800 })
+  await page.reload()
+
+  const card = page.getByRole('article').filter({ hasText: 'JCB card' })
+  await expect(card).toContainText('¥12,300')
+  await expect(card).toContainText('3 purchases')
+  await page.getByRole('link', { name: 'Open JCB card' }).click()
+
+  await page.getByRole('checkbox', { name: 'Select Rental car' }).check()
+  await page.getByRole('checkbox', { name: 'Select Supabase' }).check()
+  await expect(page.getByRole('region', { name: 'Selected purchases' })).toContainText(
+    '2 selected · ¥8,100',
+  )
+  await page.getByRole('button', { name: 'Set aside' }).click()
+
+  const funding = page.getByRole('dialog', { name: 'Set aside 2 purchases' })
+  const date = funding.getByLabel('Date money was set aside')
+  await expect(date).toHaveValue('')
+  await expect(funding.getByRole('button', { name: 'Mark as set aside' })).toBeDisabled()
+  await date.fill('2026-06-14')
+  await funding.getByRole('button', { name: 'Mark as set aside' }).click()
+
+  await expect(page.getByRole('status')).toContainText('2 purchases marked set aside')
+  await expect(page.getByRole('status')).toContainText('14 Jun 2026')
+  await expect(page.getByText('Set aside on 14 Jun 2026')).toHaveCount(2)
+  await expect(page.getByRole('region', { name: 'Credit-card funding summary' })).toContainText(
+    '¥4,200',
+  )
+  await expect(page.getByRole('checkbox', { name: 'Select OpenRouter' })).toBeVisible()
+  await expectNoHorizontalOverflow(page)
 })

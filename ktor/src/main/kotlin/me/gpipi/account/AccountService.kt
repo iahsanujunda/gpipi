@@ -36,6 +36,22 @@ sealed interface AccountTransactionsResult {
     data class Invalid(val message: String) : AccountTransactionsResult
 }
 
+data class ExistingFundingRecord(
+    val expenseId: UUID,
+    val fundedOn: LocalDate,
+)
+
+sealed interface FundingResult {
+    data class Marked(
+        val marked: List<UUID>,
+        val alreadyMarked: List<ExistingFundingRecord>,
+    ) : FundingResult
+
+    data object Removed : FundingResult
+    data object NotFound : FundingResult
+    data class Invalid(val message: String) : FundingResult
+}
+
 data class MovementInput(
     val fromAccountId: String?,
     val toAccountId: String?,
@@ -113,14 +129,15 @@ class AccountService(
     suspend fun createAccount(
         name: String,
         description: String?,
+        kind: String,
     ): AccountMutationResult {
         val normalizedName = name.trim()
         val normalizedDescription = description.normalizedOptional()
-        validateAccount(normalizedName, normalizedDescription)?.let { return it }
+        validateAccount(normalizedName, normalizedDescription, kind)?.let { return it }
 
         return try {
             val id = dbQuery(db) {
-                repository.create(normalizedName, normalizedDescription)
+                repository.create(normalizedName, normalizedDescription, kind)
             }
             AccountMutationResult.Created(id)
         } catch (ex: ExposedSQLException) {
@@ -136,10 +153,11 @@ class AccountService(
         id: UUID,
         name: String,
         description: String?,
+        kind: String,
     ): AccountMutationResult {
         val normalizedName = name.trim()
         val normalizedDescription = description.normalizedOptional()
-        validateAccount(normalizedName, normalizedDescription)?.let { return it }
+        validateAccount(normalizedName, normalizedDescription, kind)?.let { return it }
 
         return try {
             val updated = dbQuery(db) {
@@ -147,6 +165,7 @@ class AccountService(
                     id = id,
                     name = normalizedName,
                     description = normalizedDescription,
+                    kind = kind,
                     updatedAt = now(),
                 )
             }
@@ -194,6 +213,97 @@ class AccountService(
                     null
                 },
             )
+        }
+    }
+
+    suspend fun markFunding(
+        accountId: UUID,
+        expenseIds: List<String>,
+        fundedOn: String,
+        actorId: String,
+    ): FundingResult {
+        if (expenseIds.isEmpty()) {
+            return FundingResult.Invalid("'expenseIds' must not be empty.")
+        }
+        if (expenseIds.size > 100) {
+            return FundingResult.Invalid("'expenseIds' must contain at most 100 ids.")
+        }
+        val parsedIds = buildList {
+            expenseIds.forEach { value ->
+                val id = value.toUuidOrNull()
+                    ?: return FundingResult.Invalid("Every expense id must be a UUID.")
+                if (id !in this) add(id)
+            }
+        }
+        val parsedDate = try {
+            LocalDate.parse(fundedOn)
+        } catch (_: DateTimeParseException) {
+            return FundingResult.Invalid("'fundedOn' must be an ISO date (YYYY-MM-DD).")
+        }
+        val today = LocalDate.now(clock.withZone(householdZone))
+        if (parsedDate > today) {
+            return FundingResult.Invalid("Future set-aside dates are not allowed.")
+        }
+
+        return dbQuery(db) {
+            val account = repository.findAccount(accountId)
+                ?: return@dbQuery FundingResult.NotFound
+            if (account.kind != "CARD") {
+                return@dbQuery FundingResult.Invalid(
+                    "Funding marks are only available for credit-card wallets.",
+                )
+            }
+            val expenseAccounts = repository.expenseAccounts(parsedIds)
+            if (
+                expenseAccounts.size != parsedIds.size ||
+                expenseAccounts.values.any { it != accountId }
+            ) {
+                return@dbQuery FundingResult.Invalid(
+                    "Every expense must exist and belong to this wallet.",
+                )
+            }
+
+            val marked = mutableListOf<UUID>()
+            val conflicts = mutableListOf<UUID>()
+            parsedIds.forEach { expenseId ->
+                if (repository.insertFundingIgnore(expenseId, parsedDate, actorId)) {
+                    marked += expenseId
+                } else {
+                    conflicts += expenseId
+                }
+            }
+            val existing = repository.fundingFor(conflicts)
+            FundingResult.Marked(
+                marked = marked,
+                alreadyMarked = conflicts.map { expenseId ->
+                    ExistingFundingRecord(expenseId, checkNotNull(existing[expenseId]))
+                },
+            )
+        }
+    }
+
+    suspend fun unmarkFunding(
+        accountId: UUID,
+        expenseId: String,
+    ): FundingResult {
+        val parsedExpenseId = expenseId.toUuidOrNull()
+            ?: return FundingResult.Invalid("'expenseId' must be a UUID.")
+        return dbQuery(db) {
+            val account = repository.findAccount(accountId)
+                ?: return@dbQuery FundingResult.NotFound
+            if (account.kind != "CARD") {
+                return@dbQuery FundingResult.Invalid(
+                    "Funding marks are only available for credit-card wallets.",
+                )
+            }
+            val owner = repository.expenseAccounts(listOf(parsedExpenseId))[parsedExpenseId]
+            if (owner != accountId) {
+                return@dbQuery FundingResult.Invalid(
+                    "The expense must exist and belong to this wallet.",
+                )
+            }
+            repository.removeFunding(parsedExpenseId)
+            FundingResult.Removed
         }
     }
 
@@ -356,6 +466,7 @@ class AccountService(
     private fun validateAccount(
         name: String,
         description: String?,
+        kind: String,
     ): AccountMutationResult.Invalid? =
         when {
             name.isBlank() ->
@@ -368,6 +479,9 @@ class AccountService(
                 AccountMutationResult.Invalid(
                     "'description' must be $MAX_DESCRIPTION_LENGTH characters or fewer.",
                 )
+
+            kind != "CASH" && kind != "CARD" ->
+                AccountMutationResult.Invalid("'kind' must be CASH or CARD.")
 
             else -> null
         }

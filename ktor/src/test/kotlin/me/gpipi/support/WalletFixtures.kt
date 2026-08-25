@@ -7,12 +7,16 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.select
 
-fun insertTestAccount(name: String = "Test wallet ${UUID.randomUUID()}"): UUID {
+fun insertTestAccount(
+    name: String = "Test wallet ${UUID.randomUUID()}",
+    kind: String = "CASH",
+): UUID {
     val id = UUID.randomUUID()
     Account.insert {
         it[Account.id] = id
         it[Account.name] = name
         it[Account.description] = "Test wallet"
+        it[Account.kind] = kind
     }
     return id
 }

@@ -7,19 +7,22 @@ import {
   DialogContent,
   Divider,
   IconButton,
+  MenuItem,
   Stack,
   TextField,
   Typography,
   useMediaQuery,
   useTheme,
 } from '@mui/material'
-import { CloseIcon, WalletIcon } from '@/app/AppIcons'
+import { CloseIcon } from '@/app/AppIcons'
+import AdaptiveSelect from '@/components/AdaptiveSelect'
 import AnimatedBottomSheet from '@/components/AnimatedBottomSheet'
 
 function normalized(form) {
   return {
     name: form.name.trim(),
     description: form.description.trim() || null,
+    kind: form.kind,
   }
 }
 
@@ -83,18 +86,15 @@ function WalletEditorSurface({
               onChange={(event) => onChange('description', event.target.value)}
               slotProps={{ htmlInput: { maxLength: 500 } }}
             />
-            {mode === 'create' && (
-              <Stack
-                direction="row"
-                spacing={1.25}
-                sx={{ alignItems: 'center', p: 1.75, borderRadius: 2.5, bgcolor: 'highlight.main' }}
-              >
-                <WalletIcon aria-hidden="true" sx={{ color: 'primary.main' }} />
-                <Typography variant="body2" sx={{ fontWeight: 650 }}>
-                  This wallet starts at ¥0
-                </Typography>
-              </Stack>
-            )}
+            <AdaptiveSelect
+              label="Type"
+              name="kind"
+              value={form.kind}
+              onChange={(event) => onChange('kind', event.target.value)}
+            >
+              <MenuItem value="CASH">Cash</MenuItem>
+              <MenuItem value="CARD">Credit card</MenuItem>
+            </AdaptiveSelect>
           </Stack>
         ) : (
           <Stack spacing={2}>
@@ -110,12 +110,12 @@ function WalletEditorSurface({
                 <Typography color="text.secondary" variant="caption">DESCRIPTION</Typography>
                 <Typography>{request.description || 'No description'}</Typography>
               </Stack>
-              {mode === 'create' && (
-                <Stack spacing={0.5}>
-                  <Typography color="text.secondary" variant="caption">STARTING BALANCE</Typography>
-                  <Typography sx={{ fontWeight: 700 }}>¥0 derived from recorded activity</Typography>
-                </Stack>
-              )}
+              <Stack spacing={0.5}>
+                <Typography color="text.secondary" variant="caption">TYPE</Typography>
+                <Typography sx={{ fontWeight: 700 }}>
+                  {request.kind === 'CARD' ? 'Credit card' : 'Cash'}
+                </Typography>
+              </Stack>
             </Stack>
           </Stack>
         )}
@@ -156,6 +156,7 @@ export default function WalletEditor({
   const initial = useMemo(() => ({
     name: wallet?.name ?? '',
     description: wallet?.description ?? '',
+    kind: wallet?.kind ?? 'CASH',
   }), [wallet])
   const [form, setForm] = useState(initial)
   const [errors, setErrors] = useState({})
@@ -179,7 +180,7 @@ export default function WalletEditor({
       const request = normalized(form)
       if (wallet) await mutation.mutateAsync({ id: wallet.id, wallet: request })
       else await mutation.mutateAsync(request)
-      onSaved(request.name)
+      onSaved(request.name, request)
       onClose()
     } catch (error) {
       setServerError(error.message || 'The wallet could not be saved. Try again.')

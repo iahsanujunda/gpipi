@@ -29,6 +29,11 @@
               "name": "updated_at",
               "type": "pg_catalog.timestamptz",
               "defaultExpr": "now()"
+            },
+            {
+              "name": "kind",
+              "type": "text",
+              "defaultExpr": "'CASH'::text"
             }
           ],
           "primaryKey": {
@@ -43,6 +48,9 @@
             }
           ],
           "checkConstraints": [
+            {
+              "name": "account_kind_valid"
+            },
             {
               "name": "account_name_not_blank"
             }
@@ -569,6 +577,51 @@
                   "targetColumn": "id"
                 }
               ]
+            }
+          ]
+        },
+        {
+          "name": "public.expense_funding",
+          "columns": [
+            {
+              "name": "expense_id",
+              "type": "uuid"
+            },
+            {
+              "name": "funded_on",
+              "type": "pg_catalog.date"
+            },
+            {
+              "name": "marked_at",
+              "type": "pg_catalog.timestamptz",
+              "defaultExpr": "now()"
+            },
+            {
+              "name": "marked_by_user_id",
+              "type": "text"
+            }
+          ],
+          "primaryKey": {
+            "name": "expense_funding_pkey",
+            "columns": [
+              "expense_id"
+            ]
+          },
+          "foreignKeys": [
+            {
+              "name": "expense_funding_expense_id_fkey",
+              "targetTable": "public.expense",
+              "references": [
+                {
+                  "sourceColumn": "expense_id",
+                  "targetColumn": "id"
+                }
+              ]
+            }
+          ],
+          "checkConstraints": [
+            {
+              "name": "expense_funding_marker_not_blank"
             }
           ]
         },

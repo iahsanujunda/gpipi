@@ -6,6 +6,7 @@ import io.ktor.server.auth.principal
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
+import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
@@ -21,6 +22,9 @@ data class AccountResponse(
     val description: String?,
     val balance: Long,
     val assignedBudgetCount: Int,
+    val kind: String,
+    val unfundedAmount: Long?,
+    val unfundedCount: Int?,
 )
 
 @Serializable
@@ -41,6 +45,25 @@ data class AccountDetailResponse(
 data class UpsertAccountRequest(
     val name: String,
     val description: String? = null,
+    val kind: String,
+)
+
+@Serializable
+data class MarkFundingRequest(
+    val expenseIds: List<String>,
+    val fundedOn: String,
+)
+
+@Serializable
+data class ExistingFundingResponse(
+    val expenseId: String,
+    val fundedOn: String,
+)
+
+@Serializable
+data class FundingResponse(
+    val marked: List<String>,
+    val alreadyMarked: List<ExistingFundingResponse>,
 )
 
 @Serializable
@@ -110,6 +133,7 @@ data class AccountTransactionResponse(
     val direction: String? = null,
     val counterpartyAccountId: String? = null,
     val counterpartyName: String? = null,
+    val fundedOn: String? = null,
 )
 
 @Serializable
@@ -133,7 +157,7 @@ fun Route.accountApiRoutes(service: AccountService) {
         post {
             val request = call.receive<UpsertAccountRequest>()
             call.respondAccountMutation(
-                service.createAccount(request.name, request.description),
+                service.createAccount(request.name, request.description, request.kind),
             )
         }
 
@@ -151,7 +175,24 @@ fun Route.accountApiRoutes(service: AccountService) {
             val id = call.requireAccountId() ?: return@put
             val request = call.receive<UpsertAccountRequest>()
             call.respondAccountMutation(
-                service.updateAccount(id, request.name, request.description),
+                service.updateAccount(id, request.name, request.description, request.kind),
+            )
+        }
+
+        post("/{id}/funding") {
+            val id = call.requireAccountId() ?: return@post
+            val actorId = call.principal<UserSession>()?.userId
+                ?: return@post call.respond(HttpStatusCode.Unauthorized)
+            val request = call.receive<MarkFundingRequest>()
+            call.respondFundingResult(
+                service.markFunding(id, request.expenseIds, request.fundedOn, actorId),
+            )
+        }
+
+        delete("/{id}/funding/{expenseId}") {
+            val id = call.requireAccountId() ?: return@delete
+            call.respondFundingResult(
+                service.unmarkFunding(id, call.parameters["expenseId"].orEmpty()),
             )
         }
 
@@ -212,6 +253,37 @@ fun Route.accountApiRoutes(service: AccountService) {
                 ),
             )
         }
+    }
+}
+
+private suspend fun ApplicationCall.respondFundingResult(result: FundingResult) {
+    when (result) {
+        is FundingResult.Marked ->
+            respond(
+                FundingResponse(
+                    marked = result.marked.map(UUID::toString),
+                    alreadyMarked = result.alreadyMarked.map {
+                        ExistingFundingResponse(
+                            expenseId = it.expenseId.toString(),
+                            fundedOn = it.fundedOn.toString(),
+                        )
+                    },
+                ),
+            )
+
+        FundingResult.Removed -> respond(HttpStatusCode.NoContent)
+
+        FundingResult.NotFound ->
+            respond(
+                HttpStatusCode.NotFound,
+                AccountApiError("Wallet not found."),
+            )
+
+        is FundingResult.Invalid ->
+            respond(
+                HttpStatusCode.BadRequest,
+                AccountApiError(result.message),
+            )
     }
 }
 
@@ -307,6 +379,9 @@ private fun AccountRecord.toResponse() =
         description = description,
         balance = balance,
         assignedBudgetCount = assignedBudgetCount,
+        kind = kind,
+        unfundedAmount = unfundedAmount,
+        unfundedCount = unfundedCount,
     )
 
 private fun AccountDetailRecord.toResponse() =
@@ -334,6 +409,7 @@ private fun AccountTransactionRecord.toResponse(): AccountTransactionResponse =
                 description = description,
                 categoryName = categoryName,
                 note = note,
+                fundedOn = fundedOn?.toString(),
             )
 
         is AccountTransactionRecord.Movement ->

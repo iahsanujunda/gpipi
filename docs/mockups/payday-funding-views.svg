@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1380" height="1980" viewBox="0 0 1380 1980" role="img" aria-labelledby="title description">
-  <title id="title">Wallet balances and money movement mobile flow</title>
-  <desc id="description">Six mobile mockups show the wallet list and balances, the contextual add-wallet action, wallet creation, adding money from an external source, reallocating money between wallets, and a wallet detail page with its recorded transactions.</desc>
+  <title id="title">Wallets and money movement mobile flow</title>
+  <desc id="description">Six mobile mockups show cash wallet balances, a card wallet's purchases not yet set aside, the contextual add-wallet action, wallet creation with wallet kind, adding money from an external source, reallocating money between wallets, and an unchanged cash-wallet detail page.</desc>
 
   <defs>
     <filter id="phone-shadow" x="-20%" y="-10%" width="140%" height="140%">
@@ -114,7 +114,7 @@
   <rect width="1380" height="1980" fill="#E7F5F7" />
   <g class="app">
     <text x="52" y="58" class="board-title">WALLETS &amp; MONEY MOVEMENT · MOBILE FLOW</text>
-    <text x="52" y="87" class="board-copy">Wallet balances are the primary view. Payday is a repeated top-up workflow, while reallocation is the same movement form with a tracked wallet as the source.</text>
+    <text x="52" y="87" class="board-copy">Cash wallets lead with balance; card wallets lead with purchases not yet set aside. Money movement remains a separate ledger action.</text>
     <rect x="52" y="112" width="1276" height="58" rx="12" fill="#FFFFFF" stroke="#C9E2E5" />
     <circle cx="82" cy="141" r="13" fill="#DFF4F4" />
     <path d="m77 141 4 4 7-9" fill="none" stroke="#16679A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
@@ -153,13 +153,14 @@
       <rect x="24" y="504" width="342" height="142" rx="12" fill="#FFFFFF" stroke="#C9E2E5" />
       <text x="42" y="532" class="heading" font-size="17">Card settlement</text>
       <path d="m345 526 6 6-6 6" fill="none" stroke="#526966" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-      <rect x="42" y="548" width="96" height="24" rx="12" fill="#DFF4F4" />
-      <text x="90" y="564" class="chip" text-anchor="middle">3 BUDGET LINES</text>
-      <text x="42" y="595" class="eyebrow">BALANCE</text>
-      <text x="348" y="599" class="money">¥64,000</text>
-      <line x1="42" y1="612" x2="348" y2="612" stroke="#C9E2E5" />
-      <g transform="translate(96 622)" color="#16679A"><use href="#move-icon" /></g>
-      <text x="214" y="638" class="button-secondary">Move money</text>
+      <rect x="42" y="548" width="90" height="24" rx="12" fill="#DFF4F4" />
+      <text x="87" y="564" class="chip" text-anchor="middle">1 BUDGET LINE</text>
+      <text x="42" y="590" class="eyebrow">NOT YET SET ASIDE</text>
+      <text x="348" y="599" class="money">¥12,300</text>
+      <text x="348" y="614" class="small" text-anchor="end">3 purchases</text>
+      <line x1="42" y1="622" x2="348" y2="622" stroke="#C9E2E5" />
+      <g transform="translate(96 626)" color="#16679A"><use href="#move-icon" /></g>
+      <text x="214" y="642" class="button-secondary">Move money</text>
       </g>
       <use href="#phone-footer" />
     </g>
@@ -231,23 +232,20 @@
 
         <rect x="28" y="334" width="334" height="58" rx="9" fill="#FFFFFF" stroke="#16679A" stroke-width="1.5" />
         <text x="42" y="351" class="eyebrow">NAME</text>
-        <text x="42" y="379" class="body" font-size="16">Vacation wallet</text>
+        <text x="42" y="379" class="body" font-size="16">JCB card</text>
 
         <rect x="28" y="405" width="334" height="74" rx="9" fill="#FFFFFF" stroke="#C9E2E5" />
         <text x="42" y="422" class="eyebrow">DESCRIPTION · OPTIONAL</text>
-        <text x="42" y="449" class="secondary" font-size="13">Shared savings for trips and bookings</text>
+        <text x="42" y="449" class="secondary" font-size="13">Household card settlement</text>
 
-        <rect x="28" y="495" width="334" height="92" rx="10" fill="#DFF4F4" />
-        <circle cx="50" cy="521" r="10" fill="#16679A" />
-        <text x="50" y="525" fill="#FFFFFF" font-size="12" font-weight="740" text-anchor="middle">i</text>
-        <text x="68" y="519" class="body" font-size="12" font-weight="700">This wallet starts at ¥0</text>
-        <text x="68" y="541" class="secondary" font-size="11">Spending may make it negative. Record a money</text>
-        <text x="68" y="558" class="secondary" font-size="11">movement whenever you want to track funding.</text>
-        <text x="68" y="575" class="secondary" font-size="11">Connect budget lines from the Budgeting page.</text>
+        <rect x="28" y="492" width="334" height="58" rx="9" fill="#FFFFFF" stroke="#C9E2E5" />
+        <text x="42" y="509" class="eyebrow">TYPE</text>
+        <text x="42" y="537" class="body" font-size="15">Credit card</text>
+        <path d="m342 515 5 5 5-5" fill="none" stroke="#526966" stroke-width="1.8" />
 
-        <rect x="28" y="607" width="334" height="48" rx="10" fill="#16679A" />
-        <text x="195" y="637" class="button">Review wallet</text>
-        <text x="195" y="687" class="button-secondary">Cancel</text>
+        <rect x="28" y="574" width="334" height="48" rx="10" fill="#16679A" />
+        <text x="195" y="604" class="button">Review wallet</text>
+        <text x="195" y="654" class="button-secondary">Cancel</text>
       </g>
     </g>
 
@@ -360,7 +358,7 @@
     </g>
 
     <!-- 06 Detail -->
-    <text x="1150" y="1130" class="board-label" text-anchor="middle">06 · WALLET DETAIL &amp; TRANSACTIONS</text>
+    <text x="1150" y="1130" class="board-label" text-anchor="middle">06 · CASH WALLET DETAIL · UNCHANGED</text>
     <g transform="translate(955 1152)">
       <use href="#phone-base" />
       <text x="24" y="143" class="heading" font-size="26">Household account</text>

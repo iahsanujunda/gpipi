@@ -1,0 +1,330 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1380" height="2050" viewBox="0 0 1380 2050" role="img" aria-labelledby="title description">
+  <title id="title">Credit card funding marks mobile flow</title>
+  <desc id="description">Six mobile mockups show a card wallet in the wallet list, mixed funded and unfunded purchases, batch selection, required backdated funding-date entry, the post-mark success state, and an all-set-aside state with an ordinary remove-mark action.</desc>
+
+  <defs>
+    <filter id="phone-shadow" x="-20%" y="-10%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#1D4E89" flood-opacity="0.16" />
+    </filter>
+    <filter id="sheet-shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="-8" stdDeviation="16" flood-color="#17312E" flood-opacity="0.16" />
+    </filter>
+    <filter id="control-shadow" x="-20%" y="-30%" width="140%" height="170%">
+      <feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#1D4E89" flood-opacity="0.22" />
+    </filter>
+    <style>
+      .app { font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      .board-title { fill: #1D4E89; font-size: 28px; font-weight: 760; letter-spacing: -0.6px; }
+      .board-copy { fill: #526966; font-size: 14px; }
+      .board-label { fill: #1D4E89; font-size: 12px; font-weight: 760; letter-spacing: 1.4px; }
+      .heading { fill: #1D4E89; font-weight: 720; letter-spacing: -0.35px; }
+      .body { fill: #17312E; }
+      .secondary { fill: #526966; }
+      .eyebrow { fill: #526966; font-size: 10px; font-weight: 720; letter-spacing: 0.9px; }
+      .chip { fill: #526966; font-size: 9px; font-weight: 720; letter-spacing: 0.45px; }
+      .button { fill: #FFFFFF; font-size: 13px; font-weight: 720; text-anchor: middle; }
+      .button-secondary { fill: #16679A; font-size: 12px; font-weight: 720; }
+      .money { fill: #1D4E89; font-size: 24px; font-weight: 760; text-anchor: end; }
+      .signed-positive { fill: #16679A; font-size: 15px; font-weight: 740; text-anchor: end; }
+      .signed-negative { fill: #17312E; font-size: 15px; font-weight: 740; text-anchor: end; }
+      .small { fill: #526966; font-size: 11px; }
+    </style>
+
+    <g id="phone-base">
+      <rect x="0" y="0" width="390" height="820" rx="50" fill="#1D4E89" filter="url(#phone-shadow)" />
+      <rect x="8" y="8" width="374" height="804" rx="40" fill="#F4FAFB" />
+      <rect x="8" y="8" width="374" height="38" rx="40" fill="#FFFFFF" />
+      <rect x="8" y="32" width="374" height="14" fill="#FFFFFF" />
+      <text x="28" y="33" class="heading" font-size="13">9:41</text>
+      <g fill="none" stroke="#1D4E89" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M328 28c4-5 9-5 13 0" />
+        <path d="M331 31c2-3 5-3 7 0" />
+        <circle cx="334.5" cy="34" r="1" fill="#1D4E89" stroke="none" />
+        <rect x="350" y="23" width="18" height="10" rx="2" />
+        <path d="M369 26v4" />
+      </g>
+      <rect x="352.5" y="25.5" width="12.5" height="5" rx="1" fill="#1D4E89" />
+      <rect x="8" y="46" width="374" height="58" fill="#FFFFFF" />
+      <path d="M39 65 29 75l10 10M30 75h18" fill="none" stroke="#1D4E89" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+      <text x="68" y="81" class="heading" font-size="17">gpipi</text>
+      <line x1="8" y1="103.5" x2="382" y2="103.5" stroke="#C9E2E5" />
+    </g>
+
+    <g id="phone-footer">
+      <rect x="8" y="756" width="374" height="56" fill="#F4FAFB" fill-opacity="0.98" />
+      <circle cx="195" cy="778" r="25" fill="#16679A" filter="url(#control-shadow)" />
+      <rect x="184" y="767" width="9" height="9" rx="2.5" fill="#3FC1C0" />
+      <rect x="197" y="767" width="9" height="9" rx="2.5" fill="#FFFFFF" />
+      <rect x="184" y="780" width="9" height="9" rx="2.5" fill="#FFFFFF" />
+      <rect x="197" y="780" width="9" height="9" rx="2.5" fill="#3FC1C0" />
+      <rect x="139" y="802" width="112" height="4" rx="2" fill="#1D4E89" fill-opacity="0.72" />
+    </g>
+
+    <g id="edit-icon">
+      <path d="m5 20 2-6L17 4l5 5-10 10-6 2Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="m14 7 5 5" fill="none" stroke="currentColor" stroke-width="2" />
+    </g>
+    <g id="move-icon">
+      <path d="M2 8h17m-5-5 5 5-5 5M19 18H2m5-5-5 5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+    <g id="calendar-icon">
+      <rect x="3" y="5" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2" />
+      <path d="M7 3v4m10-4v4M3 10h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+    </g>
+    <g id="drawer-handle"><rect x="177" y="10" width="36" height="4" rx="2" fill="#C9E2E5" /></g>
+    <g id="unchecked"><rect x="0" y="0" width="20" height="20" rx="5" fill="#FFFFFF" stroke="#526966" stroke-width="1.7" /></g>
+    <g id="checked">
+      <rect x="0" y="0" width="20" height="20" rx="5" fill="#16679A" />
+      <path d="m5 10 3 3 7-7" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+  </defs>
+
+  <rect width="1380" height="2050" fill="#E7F5F7" />
+  <g class="app">
+    <text id="title-text" x="52" y="58" class="board-title">CREDIT CARD FUNDING · MOBILE FLOW</text>
+    <text x="52" y="87" class="board-copy">The wallet summary answers what still needs attention; each expense row answers whether transaction X was set aside and on which date.</text>
+    <rect x="52" y="112" width="1276" height="58" rx="12" fill="#FFFFFF" stroke="#C9E2E5" />
+    <circle cx="82" cy="141" r="13" fill="#DFF4F4" />
+    <path d="m77 141 4 4 7-9" fill="none" stroke="#16679A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+    <text x="106" y="137" class="body" font-size="13" font-weight="700">A mark is a dated checklist entry</text>
+    <text x="106" y="156" class="secondary" font-size="12">Set aside never moves money or changes a balance. It records the member's assertion and the date the purchases became covered.</text>
+
+    <!-- 01 Card wallet in list -->
+    <text x="230" y="208" class="board-label" text-anchor="middle">01 · CARD WALLET IN THE LIST</text>
+    <g transform="translate(35 230)">
+      <use href="#phone-base" />
+      <text x="24" y="145" class="heading" font-size="30">Wallets</text>
+      <rect x="24" y="176" width="342" height="142" rx="12" fill="#FFFFFF" stroke="#C9E2E5" />
+      <text x="42" y="204" class="heading" font-size="17">Household account</text>
+      <path d="m345 198 6 6-6 6" fill="none" stroke="#526966" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      <rect x="42" y="220" width="96" height="24" rx="12" fill="#DFF4F4" />
+      <text x="90" y="236" class="chip" text-anchor="middle">3 BUDGET LINES</text>
+      <text x="42" y="270" class="eyebrow">BALANCE</text>
+      <text x="348" y="274" class="money">¥87,420</text>
+      <line x1="42" y1="286" x2="348" y2="286" stroke="#C9E2E5" />
+      <g transform="translate(105 290)" color="#16679A"><use href="#move-icon" /></g>
+      <text x="218" y="306" class="button-secondary" text-anchor="middle">Move money</text>
+
+      <rect x="24" y="336" width="342" height="176" rx="12" fill="#FFFFFF" stroke="#C9E2E5" />
+      <text x="42" y="366" class="heading" font-size="17">JCB card</text>
+      <path d="m345 360 6 6-6 6" fill="none" stroke="#526966" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      <rect x="42" y="382" width="90" height="24" rx="12" fill="#DFF4F4" />
+      <text x="87" y="398" class="chip" text-anchor="middle">1 BUDGET LINE</text>
+      <text x="42" y="431" class="eyebrow">NOT YET SET ASIDE</text>
+      <text x="348" y="440" class="money">¥12,300</text>
+      <text x="348" y="458" class="small" text-anchor="end">3 purchases</text>
+      <line x1="42" y1="472" x2="348" y2="472" stroke="#C9E2E5" />
+      <g transform="translate(105 482)" color="#16679A"><use href="#move-icon" /></g>
+      <text x="218" y="498" class="button-secondary" text-anchor="middle">Move money</text>
+      <use href="#phone-footer" />
+    </g>
+
+    <!-- 02 Mixed state -->
+    <text x="690" y="208" class="board-label" text-anchor="middle">02 · MIXED PURCHASE STATE</text>
+    <g transform="translate(495 230)">
+      <use href="#phone-base" />
+      <text x="24" y="143" class="heading" font-size="26">JCB card</text>
+      <rect x="322" y="112" width="44" height="44" rx="10" fill="#FFFFFF" stroke="#C9E2E5" />
+      <g transform="translate(332 122)" color="#16679A"><use href="#edit-icon" /></g>
+      <rect x="24" y="170" width="342" height="112" rx="12" fill="#FFFFFF" stroke="#C9E2E5" />
+      <text x="42" y="194" class="eyebrow">NOT YET SET ASIDE</text>
+      <text x="348" y="224" class="money">¥12,300</text>
+      <text x="348" y="243" class="small" text-anchor="end">3 purchases</text>
+      <line x1="42" y1="253" x2="348" y2="253" stroke="#C9E2E5" />
+      <text x="42" y="271" class="small">Recorded balance</text>
+      <text x="348" y="271" class="body" font-size="12" font-weight="700" text-anchor="end">−¥42,300</text>
+      <text x="24" y="312" class="eyebrow">ASSIGNED BUDGET</text>
+      <rect x="24" y="324" width="105" height="25" rx="12.5" fill="#DFF4F4" />
+      <text x="76.5" y="341" class="chip" text-anchor="middle">CARD SPENDING</text>
+      <text x="24" y="380" class="heading" font-size="18">Transactions</text>
+      <text x="366" y="380" class="small" text-anchor="end">Newest first</text>
+
+      <rect x="24" y="394" width="342" height="82" rx="12" fill="#FFFFFF" stroke="#C9E2E5" />
+      <text x="42" y="418" class="body" font-size="14">From travel wallet</text>
+      <text x="348" y="418" class="signed-positive">+¥30,000</text>
+      <rect x="42" y="430" width="94" height="19" rx="9.5" fill="#DFF4F4" />
+      <text x="89" y="443" class="chip" text-anchor="middle">MONEY MOVEMENT</text>
+      <text x="42" y="466" class="small">14 Jun 2026</text>
+
+      <rect x="24" y="486" width="342" height="88" rx="12" fill="#FFFFFF" stroke="#C9E2E5" />
+      <g transform="translate(42 506)"><use href="#unchecked" /></g>
+      <text x="74" y="521" class="body" font-size="14">OpenRouter</text>
+      <text x="348" y="521" class="signed-negative">−¥4,200</text>
+      <rect x="74" y="532" width="94" height="19" rx="9.5" fill="#DFF4F4" />
+      <text x="121" y="545" class="chip" text-anchor="middle">CARD SPENDING</text>
+      <text x="74" y="564" class="small">12 Jun 2026</text>
+
+      <rect x="24" y="584" width="342" height="104" rx="12" fill="#FFFFFF" stroke="#C9E2E5" />
+      <text x="42" y="608" class="body" font-size="14">Anthropic</text>
+      <text x="348" y="608" class="signed-negative">−¥8,900</text>
+      <rect x="42" y="620" width="94" height="19" rx="9.5" fill="#DFF4F4" />
+      <text x="89" y="633" class="chip" text-anchor="middle">CARD SPENDING</text>
+      <text x="42" y="653" class="small">09 Jun 2026</text>
+      <rect x="42" y="660" width="154" height="22" rx="11" fill="#E7F5F7" stroke="#3FC1C0" />
+      <text x="119" y="675" class="chip" text-anchor="middle">SET ASIDE ON 14 JUN 2026</text>
+      <text x="348" y="675" class="button-secondary" text-anchor="end">Remove mark</text>
+      <use href="#phone-footer" />
+    </g>
+
+    <!-- 03 Selection -->
+    <text x="1150" y="208" class="board-label" text-anchor="middle">03 · BATCH SELECTION</text>
+    <g transform="translate(955 230)">
+      <use href="#phone-base" />
+      <text x="24" y="143" class="heading" font-size="26">JCB card</text>
+      <rect x="24" y="170" width="342" height="96" rx="12" fill="#FFFFFF" stroke="#C9E2E5" />
+      <text x="42" y="194" class="eyebrow">NOT YET SET ASIDE</text>
+      <text x="348" y="224" class="money">¥12,300</text>
+      <text x="348" y="244" class="small" text-anchor="end">3 purchases</text>
+      <text x="24" y="304" class="heading" font-size="18">Transactions</text>
+
+      <rect x="24" y="320" width="342" height="90" rx="12" fill="#FFFFFF" stroke="#C9E2E5" />
+      <g transform="translate(42 340)"><use href="#unchecked" /></g>
+      <text x="74" y="355" class="body" font-size="14">Rental car</text>
+      <text x="348" y="355" class="signed-negative">−¥4,500</text>
+      <rect x="74" y="366" width="94" height="19" rx="9.5" fill="#DFF4F4" />
+      <text x="121" y="379" class="chip" text-anchor="middle">CARD SPENDING</text>
+      <text x="74" y="400" class="small">18 Jun 2026</text>
+
+      <rect x="24" y="420" width="342" height="90" rx="12" fill="#FFFFFF" stroke="#3FC1C0" stroke-width="1.5" />
+      <g transform="translate(42 440)"><use href="#checked" /></g>
+      <text x="74" y="455" class="body" font-size="14">Supabase</text>
+      <text x="348" y="455" class="signed-negative">−¥3,600</text>
+      <rect x="74" y="466" width="94" height="19" rx="9.5" fill="#DFF4F4" />
+      <text x="121" y="479" class="chip" text-anchor="middle">CARD SPENDING</text>
+      <text x="74" y="500" class="small">14 Jun 2026</text>
+
+      <rect x="24" y="520" width="342" height="90" rx="12" fill="#FFFFFF" stroke="#3FC1C0" stroke-width="1.5" />
+      <g transform="translate(42 540)"><use href="#checked" /></g>
+      <text x="74" y="555" class="body" font-size="14">OpenRouter</text>
+      <text x="348" y="555" class="signed-negative">−¥4,200</text>
+      <rect x="74" y="566" width="94" height="19" rx="9.5" fill="#DFF4F4" />
+      <text x="121" y="579" class="chip" text-anchor="middle">CARD SPENDING</text>
+      <text x="74" y="600" class="small">12 Jun 2026</text>
+
+      <rect x="24" y="670" width="342" height="64" rx="14" fill="#FFFFFF" stroke="#3FC1C0" stroke-width="1.5" filter="url(#control-shadow)" />
+      <text x="42" y="696" class="body" font-size="12" font-weight="700">2 selected · ¥7,800</text>
+      <rect x="226" y="682" width="122" height="40" rx="10" fill="#16679A" />
+      <text x="287" y="707" class="button">Set aside</text>
+      <use href="#phone-footer" />
+    </g>
+
+    <path d="M195 1082h990" fill="none" stroke="#C9E2E5" stroke-width="2" />
+    <circle cx="690" cy="1082" r="18" fill="#16679A" />
+    <path d="m683 1082 5 5 10-11" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+    <text x="690" y="1124" class="board-copy" text-anchor="middle">The batch action records one required date across the selected purchases; it never creates a money movement.</text>
+
+    <!-- 04 Date drawer -->
+    <text x="230" y="1174" class="board-label" text-anchor="middle">04 · REQUIRED FUNDING DATE</text>
+    <g transform="translate(35 1196)">
+      <use href="#phone-base" />
+      <text x="24" y="143" class="heading" font-size="26">JCB card</text>
+      <rect x="24" y="170" width="342" height="96" rx="12" fill="#FFFFFF" stroke="#C9E2E5" />
+      <text x="42" y="194" class="eyebrow">NOT YET SET ASIDE</text>
+      <text x="348" y="224" class="money">¥12,300</text>
+      <rect x="8" y="8" width="374" height="804" rx="40" fill="#1D4E89" opacity="0.30" />
+
+      <g filter="url(#sheet-shadow)">
+        <path d="M8 374q0-16 16-16h342q16 0 16 16v438H8Z" fill="#FFFFFF" />
+        <use href="#drawer-handle" transform="translate(0 358)" />
+        <text x="28" y="406" class="heading" font-size="20">Set aside 2 purchases</text>
+        <path d="m344 390 16 16m0-16-16 16" fill="none" stroke="#526966" stroke-width="2.2" stroke-linecap="round" />
+        <text x="28" y="436" class="secondary" font-size="13">2 purchases · ¥7,800</text>
+
+        <rect x="28" y="462" width="334" height="64" rx="9" fill="#FFFFFF" stroke="#16679A" stroke-width="1.5" />
+        <text x="42" y="480" class="eyebrow">DATE MONEY WAS SET ASIDE</text>
+        <text x="42" y="509" class="secondary" font-size="14">Choose date</text>
+        <g transform="translate(329 482)" color="#16679A"><use href="#calendar-icon" /></g>
+        <text x="28" y="547" fill="#B42318" font-size="11">Choose the date these purchases became covered.</text>
+
+        <rect x="28" y="573" width="334" height="48" rx="10" fill="#AFC7C9" />
+        <text x="195" y="603" fill="#FFFFFF" font-size="13" font-weight="720" text-anchor="middle">Mark as set aside</text>
+        <text x="195" y="655" class="button-secondary" text-anchor="middle">Cancel</text>
+      </g>
+    </g>
+
+    <!-- 05 Success -->
+    <text x="690" y="1174" class="board-label" text-anchor="middle">05 · MARKED SUCCESSFULLY</text>
+    <g transform="translate(495 1196)">
+      <use href="#phone-base" />
+      <text x="24" y="143" class="heading" font-size="26">JCB card</text>
+      <rect x="24" y="164" width="342" height="54" rx="10" fill="#DFF4F4" stroke="#3FC1C0" />
+      <circle cx="48" cy="191" r="11" fill="#16679A" />
+      <path d="m43 191 4 4 7-9" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      <text x="67" y="188" class="body" font-size="12" font-weight="700">2 purchases marked set aside</text>
+      <text x="67" y="205" class="secondary" font-size="11">14 Jun 2026</text>
+
+      <rect x="24" y="232" width="342" height="90" rx="12" fill="#FFFFFF" stroke="#C9E2E5" />
+      <text x="42" y="256" class="eyebrow">NOT YET SET ASIDE</text>
+      <text x="348" y="284" class="money">¥4,500</text>
+      <text x="348" y="304" class="small" text-anchor="end">1 purchase</text>
+      <text x="24" y="358" class="heading" font-size="18">Transactions</text>
+
+      <rect x="24" y="374" width="342" height="90" rx="12" fill="#FFFFFF" stroke="#C9E2E5" />
+      <g transform="translate(42 394)"><use href="#unchecked" /></g>
+      <text x="74" y="409" class="body" font-size="14">Rental car</text>
+      <text x="348" y="409" class="signed-negative">−¥4,500</text>
+      <rect x="74" y="420" width="94" height="19" rx="9.5" fill="#DFF4F4" />
+      <text x="121" y="433" class="chip" text-anchor="middle">CARD SPENDING</text>
+      <text x="74" y="454" class="small">18 Jun 2026</text>
+
+      <rect x="24" y="474" width="342" height="104" rx="12" fill="#FFFFFF" stroke="#C9E2E5" />
+      <text x="42" y="498" class="body" font-size="14">Supabase</text>
+      <text x="348" y="498" class="signed-negative">−¥3,600</text>
+      <rect x="42" y="510" width="94" height="19" rx="9.5" fill="#DFF4F4" />
+      <text x="89" y="523" class="chip" text-anchor="middle">CARD SPENDING</text>
+      <text x="42" y="543" class="small">14 Jun 2026</text>
+      <rect x="42" y="550" width="154" height="22" rx="11" fill="#E7F5F7" stroke="#3FC1C0" />
+      <text x="119" y="565" class="chip" text-anchor="middle">SET ASIDE ON 14 JUN 2026</text>
+      <text x="348" y="565" class="button-secondary" text-anchor="end">Remove mark</text>
+
+      <rect x="24" y="588" width="342" height="104" rx="12" fill="#FFFFFF" stroke="#C9E2E5" />
+      <text x="42" y="612" class="body" font-size="14">OpenRouter</text>
+      <text x="348" y="612" class="signed-negative">−¥4,200</text>
+      <rect x="42" y="624" width="94" height="19" rx="9.5" fill="#DFF4F4" />
+      <text x="89" y="637" class="chip" text-anchor="middle">CARD SPENDING</text>
+      <text x="42" y="657" class="small">12 Jun 2026</text>
+      <rect x="42" y="664" width="154" height="22" rx="11" fill="#E7F5F7" stroke="#3FC1C0" />
+      <text x="119" y="679" class="chip" text-anchor="middle">SET ASIDE ON 14 JUN 2026</text>
+      <text x="348" y="679" class="button-secondary" text-anchor="end">Remove mark</text>
+      <use href="#phone-footer" />
+    </g>
+
+    <!-- 06 All covered -->
+    <text x="1150" y="1174" class="board-label" text-anchor="middle">06 · ALL SET ASIDE &amp; UNMARK</text>
+    <g transform="translate(955 1196)">
+      <use href="#phone-base" />
+      <text x="24" y="143" class="heading" font-size="26">JCB card</text>
+      <rect x="24" y="170" width="342" height="118" rx="12" fill="#DFF4F4" stroke="#3FC1C0" />
+      <circle cx="50" cy="203" r="13" fill="#16679A" />
+      <path d="m44 203 4 4 8-10" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+      <text x="74" y="202" class="heading" font-size="14">All recorded purchases set aside</text>
+      <text x="74" y="222" class="secondary" font-size="11">Nothing needs attention</text>
+      <line x1="42" y1="245" x2="348" y2="245" stroke="#C9E2E5" />
+      <text x="42" y="269" class="small">Recorded balance</text>
+      <text x="348" y="269" class="body" font-size="12" font-weight="700" text-anchor="end">−¥42,300</text>
+      <text x="24" y="330" class="heading" font-size="18">Transactions</text>
+
+      <rect x="24" y="346" width="342" height="112" rx="12" fill="#FFFFFF" stroke="#C9E2E5" />
+      <text x="42" y="371" class="body" font-size="14">Rental car</text>
+      <text x="348" y="371" class="signed-negative">−¥4,500</text>
+      <rect x="42" y="383" width="94" height="19" rx="9.5" fill="#DFF4F4" />
+      <text x="89" y="396" class="chip" text-anchor="middle">CARD SPENDING</text>
+      <text x="42" y="417" class="small">18 Jun 2026</text>
+      <rect x="42" y="426" width="154" height="22" rx="11" fill="#E7F5F7" stroke="#3FC1C0" />
+      <text x="119" y="441" class="chip" text-anchor="middle">SET ASIDE ON 14 JUN 2026</text>
+      <text x="348" y="441" class="button-secondary" text-anchor="end">Remove mark</text>
+
+      <rect x="24" y="470" width="342" height="82" rx="12" fill="#FFFFFF" stroke="#C9E2E5" />
+      <text x="42" y="494" class="body" font-size="14">From travel wallet</text>
+      <text x="348" y="494" class="signed-positive">+¥30,000</text>
+      <rect x="42" y="506" width="94" height="19" rx="9.5" fill="#DFF4F4" />
+      <text x="89" y="519" class="chip" text-anchor="middle">MONEY MOVEMENT</text>
+      <text x="42" y="542" class="small">14 Jun 2026</text>
+
+      <use href="#phone-footer" />
+    </g>
+
+    <rect x="52" y="2010" width="1276" height="1" fill="#C9E2E5" />
+    <text x="52" y="2038" class="board-copy">Checkboxes mean current selection, never funded state. Dated chips carry funded state; movement rows have neither checkbox nor funding controls.</text>
+  </g>
+</svg>

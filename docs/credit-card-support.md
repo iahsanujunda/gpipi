@@ -61,10 +61,10 @@ This is why the feature is small, and why it can be trusted. A tool that pointed
 
 A funding mark carries two timestamps that are routinely different, and collapsing them destroys the feature's only useful output.
 
-- **`funded_on`** — the date the money actually moved. Supplied by the member, freely backdated. **This is the searchable key**, the thing taken to the bank app.
+- **`funded_on`** — the date the purchase became covered in the designated auto-deduction account. Supplied by the member and freely backdated. When coverage required a transfer, this is normally the transfer date and becomes the searchable key taken to the bank app.
 - **`marked_at`** — when the flag was set in the app. Audit only.
 
-These correlate when a purchase is marked the same day it is funded. The motivating case is the opposite: in August, a JUN26 charge is marked and the discovery is that the transfer happened back in June. Recording only "when I clicked" would store August and lose the one number that was needed.
+These correlate when a purchase is marked the same day it becomes covered. The motivating case is the opposite: in August, a JUN26 charge is marked after discovering that it was already covered back in June. Recording only "when I clicked" would store August and lose the one date that was needed.
 
 `funded_on` therefore has **no default of today**. The first real use of this feature is backfilling months of history, so a today-default would silently falsify most of the initial data set.
 
@@ -80,11 +80,15 @@ This matters because the two are easy to conflate, and conflating them produces 
 - **Money moved for one purchase.** An irregular charge — a rental car paid on the card while the money sits in a wallet held for travel — is a wallet-to-wallet transfer, which `money_movement` already models with both endpoints tracked.
 - **The auto-debit itself.** Also an ordinary `money_movement`.
 
-So the funding table's `movement_id` is **nullable and optional**: it links a mark to the transfer that caused it when one exists, and stays null when the money was simply already there.
+Iteration 1 records no link to a money movement and no funding note. A funding mark answers only whether the purchase is covered and on which date. If transfer matching becomes useful later, that iteration can add the association alongside the matching behavior that uses it.
 
 Two consequences follow, both deliberate:
 
-**Funded and unfunded totals are computed from the funding table, never from balances.** They are `sum(expense.amount)` over card-wallet expenses partitioned on whether a funding row exists. They therefore stay correct regardless of how the household has wired its movements into and out of the card wallet, which is a property worth having in a projection-based ledger with no bank feed to check against.
+**The unfunded total is computed from the funding table, never from balances.** It is `sum(expense.amount)` over card-wallet expenses with no funding row. It therefore stays correct regardless of how the household has wired its movements into and out of the card wallet, which is a property worth having in a projection-based ledger with no bank feed to check against.
+
+**Whether one purchase is funded comes directly from its own mark.** If transaction X has an `expense_funding` row, the UI says `Set aside on <funded_on>`; if it has no row, the UI says `Not set aside`. This is the answer to whether that purchase was covered in the designated auto-deduction account. It is a member-recorded assertion and date, not proof of a particular bank transfer.
+
+There is deliberately no lifetime funded-total figure. Such a number would grow forever, include purchases already auto-debited, and look like cash currently reserved even though it is only historical checklist data. Iteration 1 keeps the actionable aggregate — what is not yet set aside — and the per-purchase mark that answers the concrete question.
 
 **A wallet's `balance` keeps its existing meaning and formula.** Card wallets are not special-cased in balance math. The only wallet-kind-dependent change is presentation.
 
@@ -146,7 +150,7 @@ The two paths are already independent in the schema: budget spend is summed on `
 
 `expense.account_id` is also already snapshotted per-expense at confirmation rather than read live from the category, so reassigning the category later does not rewrite wallet history. That snapshot rule stays exactly as it is.
 
-**What is missing is only the link between a card purchase and the funding that covers it.** That is the whole feature.
+**What is missing is only a per-purchase record saying whether and when it became covered.** That is the whole feature.
 
 ---
 
@@ -166,15 +170,17 @@ This mirrors the reasoning phase 5 records for Sheet import: *"extraction needs 
 
 # Iteration 1 — Card Wallets and Funding Marks
 
-Mark card purchases as funded, with the date the money moved, and surface the ones that are not. No statement records, no billing dates, no bank reconciliation.
+Mark card purchases as funded, with the date they became covered, and surface the ones that are not. No statement records, no billing dates, no bank reconciliation.
 
 ### 1.1 The surfaces
+
+The mobile interaction, product copy, and state changes are shown in [credit-card-funding-views.svg](mockups/credit-card-funding-views.svg). Board labels and notes outside the phone frames document the design and are not product UI. Shared components and responsive rules remain authoritative for rendering. The existing cash-wallet and money-movement baseline remains in [payday-funding-views.svg](mockups/payday-funding-views.svg).
 
 **Wallet list.** A `CARD` wallet leads with the action number rather than its balance, because a card wallet's balance is a settlement artifact while the unfunded total is a to-do list.
 
 ```
-Card · JCB                                    ›
-card spending · 1 budget line
+JCB card                                     ›
+1 budget line
 
 NOT YET SET ASIDE
 ¥12,300  · 3 purchases
@@ -187,24 +193,23 @@ A `CASH` wallet renders exactly as it does today. This is the only reason wallet
 **Wallet detail.** The existing assigned-budget and transaction sections stay. A `CARD` wallet gains a summary above the transaction list and per-purchase controls inside it.
 
 ```
-Card · JCB
+JCB card
 
 Not yet set aside   ¥12,300   (3)
-Already set aside   ¥30,000
 
 TRANSACTIONS                        [ Set aside 2 selected ]
 
-☐  OpenRouter                    −¥4,200   12 Jun
-☑  Supabase                     −¥3,600   14 Jun
 ☑  Rental car                    −¥4,500   18 Jun
-   Anthropic          Set aside · 14 Jun 2026
+☑  Supabase                     −¥3,600   14 Jun
+   Transfer in                  +¥30,000   14 Jun
+☐  OpenRouter                    −¥4,200   12 Jun
+   Anthropic       Set aside on 14 Jun 2026
                                  −¥8,900   09 Jun
-   Transfer in                   +¥30,000  14 Jun
 ```
 
-Money movements are never markable. Movements **into** a card wallet are the funding events; marking them would be marking the same fact twice.
+Money movements are never markable. They remain ordinary ledger entries that change balances. A movement and a funding mark may describe related real-world actions, but Iteration 1 does not link them and neither one creates, updates, or removes the other.
 
-**Marking is a batch action.** Selecting several purchases and supplying one `funded_on` matches how the money actually moves — one lump transfer covering several charges. Per-purchase marking with a date entered each time would be tedious for exactly the case that motivated the feature (ten purchases against one statement) and would lose the fact that they were funded together.
+**Marking is a batch action.** Selecting several purchases and supplying one `funded_on` records that they became covered on the same date, whether that happened through a new transfer or money already being present. Per-purchase marking with a date entered each time would be tedious for exactly the case that motivated the feature (ten purchases covered together).
 
 **Regular charges are not auto-marked.** Subscription charges are covered by the standing budget arrangement and so are genuinely funded the moment they post, which makes auto-marking tempting. It is rejected: a flag that sets itself carries no information and cannot catch the month the arrangement is forgotten, which is the discipline failure the feature exists to catch. Batch marking makes clearing a month's subscriptions a few seconds of work instead of a chore.
 
@@ -232,9 +237,7 @@ alter table account
 -- keyed by week_id for the same reason.
 create table expense_funding (
     expense_id        uuid        primary key references expense(id) on delete restrict,
-    funded_on         date        not null,   -- when the money moved; the searchable key
-    movement_id       uuid        references money_movement(id) on delete restrict,
-    note              text,                   -- e.g. "from the travel account"
+    funded_on         date        not null,   -- when the purchase became covered
     marked_at         timestamptz not null default now(),
     marked_by_user_id text        not null,
     constraint expense_funding_marker_not_blank
@@ -242,7 +245,7 @@ create table expense_funding (
 );
 ```
 
-`movement_id` is nullable by design — see *Funding Marks Do Not Move Money*. Both foreign keys are `restrict` because neither `expense` nor `money_movement` has a delete path, so a cascade would only obscure a bug.
+The expense foreign key is `restrict` because `expense` has no delete path, so a cascade would only obscure a bug.
 
 No new index. The unfunded query is `expense left join expense_funding` filtered by `account_id`, which the existing `expense_account_spent_at_idx` and this table's primary key already cover. An index on `funded_on` would only serve a "everything funded on date X" query that nothing asks for.
 
@@ -250,35 +253,34 @@ Add `addTable("public", "expense_funding")` to the pgen `tableFilter` allowlist 
 
 [`WalletFixtures.kt`](../ktor/src/test/kotlin/me/gpipi/support/WalletFixtures.kt) needs `insertTestAccount` to accept the new kind — as `kind: String = "CASH"`, so the existing call sites in `AccountServiceTest` and `AccountRoutesTest` keep compiling and only card-specific tests pass `"CARD"`.
 
-### 1.3 Deriving funded and unfunded
+### 1.3 Deriving the unfunded summary and per-purchase state
 
-Both numbers come out of the two hand-written SQL strings in [`AccountRepository`](../ktor/src/main/kotlin/me/gpipi/account/AccountRepository.kt), not the Exposed DSL. This is the fiddliest work in the iteration and the only part where a mistake compiles cleanly and returns wrong data.
+The summary and per-purchase state come out of the two hand-written SQL strings in [`AccountRepository`](../ktor/src/main/kotlin/me/gpipi/account/AccountRepository.kt), not the Exposed DSL. This is the fiddliest work in the iteration and the only part where a mistake compiles cleanly and returns wrong data.
 
-**Wallet totals — `queryAccounts`.** Add `a.kind` to the projection and one more `left join` alongside the existing `budget_counts` / `incoming` / `outgoing` / `spending` subqueries, using conditional aggregation so one pass yields all three figures:
+**Wallet totals — `queryAccounts`.** Add `a.kind` to the projection and one more `left join` alongside the existing `budget_counts` / `incoming` / `outgoing` / `spending` subqueries, using conditional aggregation so one pass yields the unfunded amount and count:
 
 ```sql
 left join (
     select e.account_id,
            coalesce(sum(e.amount) filter (where f.expense_id is null), 0)     as unfunded_amount,
-           count(*)               filter (where f.expense_id is null)         as unfunded_count,
-           coalesce(sum(e.amount) filter (where f.expense_id is not null), 0) as funded_amount
+           count(*)               filter (where f.expense_id is null)         as unfunded_count
     from expense e
     left join expense_funding f on f.expense_id = e.id
     group by e.account_id
 ) funding on funding.account_id = a.id
 ```
 
-`AccountRecord` gains `kind`, `unfundedAmount`, `unfundedCount`, and `fundedAmount`, which means four coordinated edits: the `select` list, the `rs.get*` block at the bottom of `queryAccounts`, the data class, and `AccountRecord.toResponse()` in [`AccountRoutes`](../ktor/src/main/kotlin/me/gpipi/account/AccountRoutes.kt).
+`AccountRecord` gains `kind`, `unfundedAmount`, and `unfundedCount`, which means four coordinated edits: the `select` list, the `rs.get*` block at the bottom of `queryAccounts`, the data class, and `AccountRecord.toResponse()` in [`AccountRoutes`](../ktor/src/main/kotlin/me/gpipi/account/AccountRoutes.kt).
 
-> The SQL coalesces to `0`, but the **`null` for cash wallets is applied in Kotlin**, not SQL — set the three funding fields to `null` whenever `kind != "CARD"`. Doing it in SQL cannot distinguish "not a card wallet" from "a card wallet with nothing outstanding", and those must render differently.
+> The SQL coalesces to `0`, but the **`null` for cash wallets is applied in Kotlin**, not SQL — set both funding fields to `null` whenever `kind != "CARD"`. Doing it in SQL cannot distinguish "not a card wallet" from "a card wallet with nothing outstanding", and those must render differently.
 
-**Per-transaction state — `listTransactions`.** The expense arm gains `left join expense_funding f on f.expense_id = e.id` plus `f.funded_on` and `f.note as funded_note`.
+**Per-transaction state — `listTransactions`.** The expense arm gains `left join expense_funding f on f.expense_id = e.id` plus `f.funded_on`.
 
-> `listTransactions` is a `union all` of two arms, and **`union all` matches columns by position, not by name.** The money-movement arm must therefore append `null::date as funded_on, null::text as funded_note` in the same position, or Postgres rejects the statement. Both arms already follow this convention for `merchant`, `source_text`, `category_name`, `direction`, and the counterparty columns — extend it, do not deviate from it.
+> `listTransactions` is a `union all` of two arms, and **`union all` matches columns by position, not by name.** The money-movement arm must therefore append `null::date as funded_on` in the same position, or Postgres rejects the statement. Both arms already follow this convention for `merchant`, `source_text`, `category_name`, `direction`, and the counterparty columns — extend it, do not deviate from it.
 >
 > The seven positional `?` account-id arguments are order-dependent and are built in `args` further down the same function. The new join introduces no parameter, so that list is unchanged — but any reordering of the arms silently mismatches the arguments while still compiling.
 
-`AccountTransactionRecord.Expense` gains `fundedOn: LocalDate?` and `fundedNote: String?`, read with `rs.getObject("funded_on", LocalDate::class.java)`. `AccountTransactionRecord.Movement` gains neither — money movements are never markable.
+`AccountTransactionRecord.Expense` gains `fundedOn: LocalDate?`, read with `rs.getObject("funded_on", LocalDate::class.java)`. `AccountTransactionRecord.Movement` does not — money movements are never markable.
 
 Cursor paging is untouched. Funding is not part of the `(occurred_at, kind_rank, id)` ordering, so `encodeCursor`, `decodeCursor`, and the cursor predicate all stay exactly as they are.
 
@@ -286,11 +288,11 @@ Cursor paging is untouched. Funding is not part of the `(occurred_at, kind_rank,
 
 Funding lives in the `account/` package. The read is a projection already assembled by `AccountRepository.listTransactions`, and the write is scoped to a wallet, so a new package for one table would fragment the feature rather than clarify it.
 
-**Put the funding queries on `AccountRepository` itself, not a new repository class.** `AccountServiceTest` constructs `AccountService(db, repository, clock)` positionally, so a new constructor parameter breaks every existing account test for no benefit. `repository` is already injected and already owns both SQL strings being changed.
+**Put the funding queries on `AccountRepository` itself, not a new repository class.** Both queries being changed — `queryAccounts` and `listTransactions` — already live there, so a separate `FundingRepository` would either duplicate them or need its own read access to `account` and `expense` for no benefit. `AccountService` already holds a `repository` reference; nothing new is threaded through.
 
 | Route | Body | Purpose |
 |---|---|---|
-| `POST /api/accounts/{id}/funding` | `{ expenseIds: [...], fundedOn, note? }` | Mark one or more purchases funded |
+| `POST /api/accounts/{id}/funding` | `{ expenseIds: [...], fundedOn }` | Mark one or more purchases funded |
 | `DELETE /api/accounts/{id}/funding/{expenseId}` | — | Remove a mark |
 
 Both are wallet-scoped so the guards fall out of the path rather than needing to be remembered:
@@ -298,8 +300,7 @@ Both are wallet-scoped so the guards fall out of the path rather than needing to
 - the wallet exists, else `404`; its `kind` is `CARD`, else `400` — funding a cash wallet is meaningless, not merely unsupported;
 - `expenseIds` is non-empty and holds at most 100 ids, matching the existing page-size ceiling on `/transactions`;
 - every `expenseId` parses as a UUID, exists, and has `account_id` equal to the path wallet, else `400`;
-- `fundedOn` parses as an ISO date and is not in the future, reusing the rule and wording already in `AccountService.validateMovement`;
-- `note` is at most 500 characters, matching `MAX_NOTE_LENGTH`.
+- `fundedOn` parses as an ISO date and is not in the future, reusing the existing `Asia/Tokyo` date rule while naming the field correctly in its error text;
 
 `DELETE` applies the same wallet guards, so removing a mark on a cash wallet is also a `400`.
 
@@ -331,23 +332,33 @@ The response reports outcomes per expense rather than a bare success, following 
 
 Both routes sit inside the existing `/api` composition, so the signed session cookie and exact-`Origin` protection on unsafe methods already apply. **Add no route-level auth of your own**; doing so would diverge from every other finance route.
 
-`AccountTransactionResponse` gains nullable `fundedOn` and `fundedNote`, populated only for `EXPENSE` rows. `AccountResponse` gains `kind`, plus `unfundedAmount` and `unfundedCount`, which are null for `CASH` wallets rather than zero — zero would claim a card wallet with nothing outstanding.
+`AccountTransactionResponse` gains nullable `fundedOn`, populated only for `EXPENSE` rows. `AccountResponse` gains `kind`, plus `unfundedAmount` and `unfundedCount`. Both funding fields are null for `CASH` wallets rather than zero — zero would claim a card wallet with nothing outstanding.
 
-`UpsertAccountRequest` gains `kind`. It is editable after creation, since it drives presentation and gating rather than any historical value.
+`UpsertAccountRequest` gains `kind`. It is freely editable in either direction after creation, since it drives presentation and gating rather than any historical value. Changing a wallet to `CASH` hides its funding presentation but does not delete existing marks; changing it back to `CARD` reveals them again.
 
 ### 1.5 Web app
 
-**Selection state lives in [`WalletDetailPage`](../web-app/src/wallets/WalletDetailPage.jsx), not in `WalletTransactions`.** `WalletTransactions({ query })` is currently a pure renderer over the query prop, and its `TransactionCard` is a non-interactive leaf. It gains `walletKind`, `selectedIds`, and `onToggleSelect`, and renders a checkbox only when `walletKind === 'CARD'`, `item.kind === 'EXPENSE'`, and `item.fundedOn` is null. An already-funded expense shows a `Chip` reading `Set aside · 14 Jun 2026`, reusing the existing `dateFormatter` in that file rather than adding a second date format.
+**Selection state lives in [`WalletDetailPage`](../web-app/src/wallets/WalletDetailPage.jsx), not in `WalletTransactions`.** `WalletTransactions({ query })` is currently a pure renderer over the query prop, and its `TransactionCard` is a non-interactive leaf. It gains `walletKind`, `selectedIds`, and `onToggleSelect`, and renders a checkbox only when `walletKind === 'CARD'`, `item.kind === 'EXPENSE'`, and `item.fundedOn` is null. An already-funded expense shows a `Chip` reading `Set aside on 14 Jun 2026`, reusing the existing `dateFormatter` in that file rather than adding a second date format.
 
-Hold selection as a `Set` of expense ids. It survives `fetchNextPage` naturally because `useInfiniteQuery` accumulates pages, so selecting across several pages needs no extra work — but **clear the marked ids from the set on success**, or rows that just left the unfunded state stay selected.
+Hold selection as a `Set` of expense ids. It survives `fetchNextPage` naturally because `useInfiniteQuery` accumulates pages, so selecting across several pages needs no extra work. Cap the set at 100 ids to match the API: once full, keep selected checkboxes enabled for deselection and disable the remaining unchecked boxes with an accessible limit message.
 
-**The date field is a plain MUI `TextField` with `type="date"` holding an ISO string.** `web-app` has no date library — only `@mui/material`, with no `@mui/x-date-pickers`, dayjs, or luxon. Do not add one. Copy the `occurredOn` field in [`MoneyMovementEditor`](../web-app/src/wallets/MoneyMovementEditor.jsx), including its string comparison against `today` for the future-date check and its message wording.
+After a successful request, clear every resolved id — both `marked` and `alreadyMarked` — before invalidating the queries. Also remove any selected id that stops being an unfunded expense after refreshed data arrives, including when the wallet is edited from `CARD` to `CASH`. This prevents a hidden selection from keeping the contextual bar alive.
+
+On mobile, a non-empty selection opens a sticky contextual bar above the navigation dock showing the selected count, selected amount, and **Set aside** action. This keeps the batch action within one-handed reach after loading and selecting older purchases. Checkboxes mean current selection only; after a successful mark, the checkboxes disappear and the dated chips carry the funding state.
+
+The marking form uses the shared `AnimatedBottomSheet` on phones and a bounded dialog from medium widths upward. It names the selected count and amount, opens with an empty `Date money was set aside` field, immediately shows its required helper, and keeps `Mark as set aside` unavailable until the date is valid. It submits directly without a separate review step because unmarking is immediate and non-destructive. Do not add explanatory panels to this surface.
+
+**The date field uses the shared `AdaptiveDateField` holding an ISO string.** It needs no date-library dependency: desktop retains the native `TextField type="date"`, while mobile uses the existing calendar drawer. Copy the `occurredOn` validation structure in [`MoneyMovementEditor`](../web-app/src/wallets/MoneyMovementEditor.jsx), including its string comparison against `today`, but use funding-specific messages: `Choose the date these purchases became covered.` and `Future set-aside dates are not allowed.`
 
 > One deliberate divergence from that pattern: `MoneyMovementEditor` initialises `occurredOn: today`. The funding date field must initialise **empty** and treat empty as a validation error, because a today-default would silently falsify the backfill this feature exists for. See *Two Dates, Not One*.
 
 `queries.js` gains `useMarkFunding` and `useUnmarkFunding`. Both invalidate `walletKeys.all`, `walletKeys.detail(id)`, and `walletKeys.transactions(id)` — the same three keys `invalidateMovementQueries` already invalidates, and for the same reason: the wallet card total, the detail summary, and the transaction rows all change together.
 
-`WalletEditor` gains the kind field as a two-option select labelled **Cash** and **Credit card**, mapping to `CASH` and `CARD`.
+On an ordinary successful mark, close the form and announce the mockup's two-part status: `<count> purchases marked set aside` and the formatted funding date. A partial concurrent result must instead say how many were newly marked and how many were already set aside; never claim that every selected row was newly changed.
+
+Format `fundedOn` as a date-only value in `Asia/Tokyo`; do not pass the bare ISO date through browser-local timezone conversion, which can render the previous day outside Japan.
+
+`WalletEditor` gains the kind field through the shared `AdaptiveSelect`, with options labelled **Cash** and **Credit card** mapping to `CASH` and `CARD`. Include the type in the review stage as well as the form.
 
 ### 1.6 Concurrency
 
@@ -376,17 +387,18 @@ Unlike a shopping-item edit, there is no lost-update risk to guard: nothing is b
 - [ ] Removing a mark on a `CASH` wallet is rejected
 - [ ] Money movements are never markable through the API or the UI
 - [ ] A funding mark writes no money movement and changes no wallet balance
-- [ ] Funded and unfunded totals are derived from `expense_funding`, not from any balance projection
-- [ ] The funding figures are `null` for a `CASH` wallet and `0` for a `CARD` wallet with nothing outstanding
+- [ ] The unfunded total and count are derived from missing `expense_funding` rows, not from any balance projection
+- [ ] The unfunded figures are `null` for a `CASH` wallet and `0` for a `CARD` wallet with nothing outstanding
 - [ ] Money-movement rows carry no `fundedOn`, and transaction cursor paging behaves exactly as before
 - [ ] `CARD` wallets lead with the unfunded total and count; `CASH` wallets render unchanged
 - [ ] A funded purchase shows its `funded_on` in the wallet transaction list
-- [ ] The wallet detail summary shows funded and unfunded totals with the unfunded count
-- [ ] `movement_id` can be set for an irregular transfer and left null when the money was already present
+- [ ] The wallet detail summary shows the unfunded total and count; no lifetime funded total is shown
 - [ ] Selection survives loading older transactions, and successfully marked rows leave the selection
+- [ ] Selection never exceeds 100 purchases; concurrent `alreadyMarked` rows and rows made ineligible by a kind change also leave the selection
 - [ ] No date-picker or date-formatting dependency was added to `web-app`
 - [ ] Card wallet detail and the marking flow work on mobile with one-handed reach and no horizontal scroll
-- [ ] PostgreSQL-backed tests extending `PersistenceTest` and reusing the `insertTestAccount`/`insertTestCategory` fixtures cover the primary-key conflict, both foreign-key restrictions, and the check constraint
+- [ ] The mixed, selected, empty-date, success, all-covered, and immediate-unmark states match the product copy and behavior shown in the Iteration 1 mockup
+- [ ] PostgreSQL-backed tests extending `PersistenceTest` and reusing the `insertTestAccount`/`insertTestCategory` fixtures cover the primary-key conflict, the expense foreign-key restriction, and the check constraint
 - [ ] A persistence test asserts the two derived figures against a wallet holding a mix of funded and unfunded purchases, so the `filter (where …)` aggregation is proven rather than assumed
 - [ ] Route tests in `AccountRoutesTest` cover the wallet-kind guard, the cross-wallet guard, the future-date guard, and the batch partial-outcome response
 - [ ] A Playwright flow marks several purchases with a backdated date and asserts the summary and per-row dates
@@ -396,7 +408,7 @@ Unlike a shopping-item edit, there is no lost-update risk to guard: nothing is b
 Not repository-verifiable; these are one-time operator actions against the live database.
 
 - [ ] The existing card wallet's `kind` is set to `CARD`
-- [ ] Historical card purchases already funded are marked, with their real transfer dates recovered from bank statements
+- [ ] Historical card purchases already funded are marked with the real dates they became covered, using transfer dates from bank statements where a transfer was involved
 
 ---
 
@@ -424,7 +436,7 @@ Debits 27 Aug 2026                     Total   ¥42,300
 ⚠ ¥4,200 of this statement is not matched to a recorded purchase.
 
 BILLED BY THIS STATEMENT
-  Supabase         ¥3,600   12 Jun    Set aside · 14 Jun    ✕
+  Supabase         ¥3,600   12 Jun    Set aside on 14 Jun   ✕
   OpenRouter       ¥4,200   12 Jun    Not set aside         ✕
 
 UNBILLED PURCHASES ON THIS CARD              [ Add 2 selected ]
@@ -632,7 +644,7 @@ One new ingress class also needs pricing in: this would be the first browser fil
 
 **Installment scheduling.** Splitting a large purchase into monthly charges (分割払い) is existing household practice. Iteration 2 makes an installment *recordable* — `card_statement_expense.amount` lets one purchase be billed partially across several statements — but nothing generates or projects the remaining schedule. **Revive when** iteration 2's verification confirms installments actually occur and the remaining balance is worth showing.
 
-**Suggested transfer matching.** Movements into the card wallet are already recorded with dates and amounts, so the app could propose *"a ¥30,000 transfer arrived on 14 Jun — does it cover these four?"*, automating the amount-matching being done by eye today. Cut from Iteration 1 because manual marking has to exist and be trusted first. `expense_funding.movement_id` is what leaves the door open. **Revive when** manual marking is in routine use and the batch sizes make suggestion worth the ambiguity.
+**Suggested transfer matching.** Movements into the card wallet are already recorded with dates and amounts, so the app could propose *"a ¥30,000 transfer arrived on 14 Jun — does it cover these four?"*, automating the amount-matching being done by eye today. Cut from Iteration 1 because manual marking has to exist and be trusted first. A later iteration can add a movement association if its matching workflow needs one. **Revive when** manual marking is in routine use and the batch sizes make suggestion worth the ambiguity.
 
 **Free-money projection on the bank wallet.** Showing the designated bank account's balance net of what is committed to cards. Iteration 2 supplies the missing half — an upcoming debit now has a known amount and date — so the remaining obstacle is a wiring question, not a modelling one: whether funding movements into the card wallet originate from a tracked bank wallet or from outside the tracked set. That determines whether the bank wallet's recorded balance is already net of committed money or not, and answering it wrongly double-counts. **Revive when** iteration 2's first reconciled cycle makes the actual movement wiring observable.
 

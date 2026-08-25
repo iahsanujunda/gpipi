@@ -11,6 +11,7 @@ Related references:
 - [Budget utilization states](mockups/budget-spend-vs-cap-views.svg)
 - [Manual budget carry-forward flow](mockups/budget-carry-forward-views.svg)
 - [Wallets and money movement flow](mockups/payday-funding-views.svg)
+- [Credit card funding marks flow](mockups/credit-card-funding-views.svg)
 - [Activity page, default state](mockups/activity-mobile-default.svg)
 - [Activity mobile drawer states](mockups/activity-mobile-drawer-states.svg)
 - [Navigation launcher, resting and expanded states](mockups/budget-mobile-navigation-states.svg)
@@ -288,12 +289,23 @@ Changing the wallet association changes where future expenses are recorded. The 
 
 Use `Wallets` as the page heading. The primary view is the wallet/account list, not a payday plan or global ledger.
 
-- Each card shows the wallet name, assigned-budget count, and current balance derived from recorded activity. Use tabular numerals and allow negative values without an error treatment.
+- Each cash-wallet card shows the wallet name, assigned-budget count, and current balance derived from recorded activity. Use tabular numerals and allow negative values without an error treatment. A credit-card wallet keeps the same shell but leads with its not-yet-set-aside amount and purchase count instead of balance.
 - The whole card opens wallet detail. A trailing right chevron provides the directional cue; keep one explicit `Move money` button on each card for the repeated payday-allocation workflow.
-- `Add wallet or account` lives in the route-aware launcher. Creation asks for name and optional description, explains that the wallet begins at ¥0, then uses a review step before writing.
-- Wallet detail places an outlined Edit action next to the title. It shows balance, assigned budgets, and a newest-first transaction list scoped to that wallet.
+- `Move money` has exactly the same ledger behavior for cash and credit-card wallets. It does not read or change funding marks, and the set-aside interaction never launches or pre-fills it.
+- `Add wallet or account` lives in the route-aware launcher. Creation asks for name, optional description, and wallet kind, then includes all three in the review step before writing.
+- Wallet detail places an outlined Edit action next to the title. It shows balance, assigned budgets, and a newest-first transaction list scoped to that wallet. Credit-card detail makes the unfunded amount and count primary while keeping recorded balance as secondary context.
 - Wallet transaction cards reuse Activity's hierarchy: description/source and signed amount on the first row, budget or movement chip next, and date/note metadata last.
 - There is no standalone ledger view. Users inspect transactions from the wallet whose balance they affected.
+
+Credit-card funding uses a separate checklist interaction from money movement:
+
+- Only unfunded expense rows expose checkboxes. Checkboxes mean current batch selection, never funded state; money-movement rows expose neither checkboxes nor funding controls.
+- A funded expense shows a dated `Set aside on <date>` chip. Its adjacent `Remove mark` action is immediate and returns the expense to the selectable state without changing a balance.
+- A non-empty selection raises a sticky contextual bar above the navigation dock with selected count, selected amount, and the `Set aside` action.
+- Selection is capped at 100 expenses to match the API. At the cap, unchecked rows are disabled but selected rows remain available for deselection.
+- The marking drawer starts with an empty required `AdaptiveDateField`, shows the required helper immediately, names the selected count and amount, and contains no explanatory panel or review step. Its primary action is `Mark as set aside`.
+- A successful mark clears both newly marked and concurrently already-marked ids from selection before refreshing the wallet list, detail, and transaction queries. Any selection made ineligible by a wallet-kind edit is also cleared.
+- When nothing is outstanding, use `All recorded purchases set aside · Nothing needs attention` rather than making `¥0 · 0 purchases` the primary message.
 
 The `Move money` flow uses the shared adaptive drawer on phones and a bounded dialog from medium widths upward:
 

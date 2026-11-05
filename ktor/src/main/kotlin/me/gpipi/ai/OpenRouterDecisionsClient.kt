@@ -20,6 +20,7 @@ private val decisionsLog = LoggerFactory.getLogger(OpenRouterDecisionsClient::cl
 
 @Serializable private data class DecisionAnswerBody(
     val choice: String? = null,
+    val noul: Double? = null,
     val confidence: Double? = null,
     val probabilities: Map<String, Double> = emptyMap(),
 )
@@ -37,6 +38,8 @@ data class ChoiceAnswer(
 data class DecisionResult(
     val answers: Map<String, ChoiceAnswer>,
     val model: String,
+    /** Answers to `noul` (yes/no) questions: the probability that the answer is yes. */
+    val noulAnswers: Map<String, Double> = emptyMap(),
 )
 
 /**
@@ -88,6 +91,7 @@ class OpenRouterDecisionsClient(
                 answer.choice?.let { name to ChoiceAnswer(it, answer.confidence, answer.probabilities) }
             }.toMap(),
             model = decoded.model ?: throw AiException("OpenRouter decisions response had no model"),
+            noulAnswers = decoded.answers.mapNotNull { (name, answer) -> answer.noul?.let { name to it } }.toMap(),
         )
     }
 }

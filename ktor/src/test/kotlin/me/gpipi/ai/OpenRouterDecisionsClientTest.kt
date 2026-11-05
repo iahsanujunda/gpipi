@@ -23,7 +23,7 @@ import me.gpipi.configureSerialization
 
 class OpenRouterDecisionsClientTest {
     @Test
-    fun `decide sends model, state, and questions and returns each choice`() = testApplication {
+    fun `decide sends model, state, and questions and returns each choice and yes-no answer`() = testApplication {
         lateinit var requestBody: JsonObject
         application {
             configureSerialization()
@@ -44,6 +44,8 @@ class OpenRouterDecisionsClientTest {
         assertEquals("Eating Out", category.choice)
         assertEquals(0.67, category.confidence)
         assertEquals(0.78, category.probabilities["Eating Out"])
+        assertEquals(mapOf("note_gate" to 0.87), result.noulAnswers)
+        assertEquals(setOf("category"), result.answers.keys)
         assertEquals("typesafe/jev-1.14-20260917", result.model)
     }
 
@@ -115,6 +117,7 @@ class OpenRouterDecisionsClientTest {
                 put("confidence", 0.67)
                 putJsonObject("probabilities") { put("Eating Out", 0.78); put("Transport", 0.22) }
             }
+            putJsonObject("note_gate") { put("type", "noul"); put("noul", 0.87) }
         }
         putJsonObject("usage") { put("input_tokens", 120); put("cost", 0.000005) }
     }

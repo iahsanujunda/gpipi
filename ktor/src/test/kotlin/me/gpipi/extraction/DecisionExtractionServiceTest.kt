@@ -70,9 +70,14 @@ class DecisionExtractionServiceTest : PersistenceTest() {
         eventRepo.insert(msgId, expenseId, categoryId, categoryId, confidence = 0.5, model = null)
     }
 
-    private fun decision(vararg answers: Pair<String, String>, confidence: Double = 0.8) = DecisionResult(
+    private fun decision(
+        vararg answers: Pair<String, String>,
+        confidence: Double = 0.8,
+        noteGate: Double? = null,
+    ) = DecisionResult(
         answers = answers.associate { (name, choice) -> name to ChoiceAnswer(choice, confidence, mapOf(choice to 0.9)) },
         model = testModel,
+        noulAnswers = listOfNotNull(noteGate?.let { "note_gate" to it }).toMap(),
     )
 
     // --- candidates (pure) ---
@@ -122,7 +127,8 @@ class DecisionExtractionServiceTest : PersistenceTest() {
         val past = state.captured["past_expenses_by_this_sender"]!!.jsonArray.map { it.jsonObject }
         assertEquals(listOf("900 ramen"), past.map { it["message"]!!.jsonPrimitive.content })
         assertEquals(listOf("Eating Out"), past.map { it["category"]!!.jsonPrimitive.content })
-        assertEquals(setOf("category", "merchant", "note"), questions.captured.keys)
+        assertEquals(setOf("category", "merchant", "note", "note_gate"), questions.captured.keys)
+        assertEquals("noul", questions.captured["note_gate"]!!.jsonObject["type"]!!.jsonPrimitive.content)
         val criteria = questions.captured["category"]!!.jsonObject["criteria"]!!.jsonObject
         assertEquals("restaurants, cafes", criteria["Eating Out"]!!.jsonPrimitive.content)
         assertEquals(setOf("komeda", "none"), questions.captured["merchant"]!!.jsonObject["criteria"]!!.jsonObject.keys)
@@ -159,6 +165,53 @@ class DecisionExtractionServiceTest : PersistenceTest() {
 
         assertEquals(setOf("2", "300"), questions.captured["amount"]!!.jsonObject["criteria"]!!.jsonObject.keys)
         assertEquals(300L, result.extraction.amount)
+    }
+
+    @Test
+    fun `extract keeps the note when the yes-no gate says an item is named`() {
+        seedCategory("Groceries")
+        coEvery { client.decide(any(), any()) } returns
+            decision("category" to "Groceries", "merchant" to "ito", "note" to "beras", noteGate = 0.93)
+
+        val result = runBlocking { service().extract(message("3000 beras ito")) }
+
+        assertEquals("beras", result.extraction.note)
+        assertEquals("ito", result.extraction.merchant)
+    }
+
+    @Test
+    fun `extract drops the note when the yes-no gate is below one half or missing`() {
+        seedCategory("Groceries")
+        coEvery { client.decide(any(), any()) } returnsMany listOf(
+            decision("category" to "Groceries", "note" to "ito", noteGate = 0.3),
+            decision("category" to "Groceries", "note" to "ito"),
+        )
+
+        assertNull(runBlocking { service().extract(message("3000 ito")) }.extraction.note)
+        assertNull(runBlocking { service().extract(message("3000 ito")) }.extraction.note)
+    }
+
+    @Test
+    fun `extract drops a note made only of category-name words`() {
+        seedCategory("Weekly Groceries")
+        coEvery { client.decide(any(), any()) } returns
+            decision("category" to "Weekly Groceries", "note" to "Groceries", noteGate = 0.9)
+
+        val result = runBlocking { service().extract(message("2470 groceries")) }
+
+        assertNull(result.extraction.note)
+    }
+
+    @Test
+    fun `extract keeps item words as the note, not the merchant, when both picked them`() {
+        seedCategory("Eating Out")
+        coEvery { client.decide(any(), any()) } returns
+            decision("category" to "Eating Out", "merchant" to "kopi roti", "note" to "kopi roti", noteGate = 0.96)
+
+        val result = runBlocking { service().extract(message("930 kopi roti")) }
+
+        assertEquals("kopi roti", result.extraction.note)
+        assertNull(result.extraction.merchant)
     }
 
     @Test

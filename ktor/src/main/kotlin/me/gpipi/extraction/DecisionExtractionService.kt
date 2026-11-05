@@ -26,7 +26,11 @@ private const val CATEGORY_INSTRUCTIONS =
         "was sent, and the sender's past confirmed expenses as evidence; when a past expense closely " +
         "matches, prefer its category unless the message states a different purpose."
 private const val NONE = "none"
+private const val NOTE_GATE = "note_gate"
+// Tuned with scripts/categorization-probe (variant jev-note-final): higher thresholds drop real items.
+private const val NOTE_GATE_THRESHOLD = 0.5
 private const val HISTORY_LIMIT = 40
+private val WHITESPACE = Regex("""\s+""")
 private val JAPAN = ZoneId.of("Asia/Tokyo")
 private val SENT_AT = DateTimeFormatter.ofPattern("EEEE HH:mm", Locale.ENGLISH)
 private val log = LoggerFactory.getLogger(DecisionExtractionService::class.java)
@@ -36,6 +40,9 @@ private val log = LoggerFactory.getLogger(DecisionExtractionService::class.java)
  * choice among the active categories; amount, merchant, and note are choices among candidates
  * found in the message, so the model cannot invent a value. The model also sees the sender,
  * the time sent, and the sender's recent confirmed messages.
+ *
+ * The note is what was bought or paid for. Asked alone, the model names an item in almost every
+ * message, so a yes/no question gates it, and a note made only of category-name words is dropped.
  *
  * A message with no written number has no amount to choose, and the Decisions API is alpha,
  * so both cases go to [fallback], the chat-model extractor.
@@ -98,9 +105,17 @@ class DecisionExtractionService(
                 )
                 putChoice(
                     "note",
-                    "Which words in the message are a useful extra detail that is not the amount, the shop, or the budget category?",
-                    spans + (NONE to "There is no such detail."),
+                    "Which words in the message say what was bought or paid for?",
+                    candidates.spans.associateWith { "The words \"$it\" name what was bought or paid for." } +
+                        (NONE to "The message names no item or service, only the amount, the shop, or who it was for."),
                 )
+                putJsonObject(NOTE_GATE) {
+                    put("type", "noul")
+                    put(
+                        "instructions",
+                        "Does the message name what was bought or paid for, an item or a service, apart from the shop's name?",
+                    )
+                }
             }
         }
 
@@ -116,15 +131,21 @@ class DecisionExtractionService(
         val amount = (decision.answers["amount"]?.choice ?: candidates.amounts.singleOrNull())?.toLongOrNull()
             ?: throw ExtractionException("Decision had no usable amount")
         val span = { field: String -> decision.answers[field]?.choice?.takeUnless { it == NONE } }
+        val categoryWords = categories.flatMap { it.name.lowercase().split(WHITESPACE) }.toSet()
+        val note = span("note")
+            ?.takeIf { (decision.noulAnswers[NOTE_GATE] ?: 0.0) >= NOTE_GATE_THRESHOLD }
+            ?.takeUnless { categoryWords.containsAll(it.lowercase().split(WHITESPACE)) }
+        // Without a shop, the merchant question tends to pick the item words; the note owns them.
+        val merchant = span("merchant")?.takeUnless { note != null && it.equals(note, ignoreCase = true) }
 
         return ExtractionResult(
             extraction = Extraction(
                 amount = amount,
                 currency = "JPY",
-                merchant = span("merchant"),
+                merchant = merchant,
                 category = category.name,
                 confidence = answer.confidence ?: answer.probabilities[answer.choice] ?: 0.0,
-                note = span("note"),
+                note = note,
             ),
             categoryId = category.id,
             categories = categories,

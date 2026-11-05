@@ -14,7 +14,7 @@ select json_build_object(
   'items', (
     select json_agg(json_build_object(
       'id', left(e.id::text, 8), 'received_at', i.received_at, 'sender', i.user_id, 'text', i.text,
-      'amount', x.amount, 'merchant', x.merchant,
+      'amount', x.amount, 'merchant', x.merchant, 'note', x.note,
       'predicted', p.name, 'final', f.name, 'confidence', e.confidence, 'model', e.model
     ) order by i.received_at)
     from categorization_event e

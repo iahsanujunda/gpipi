@@ -14,6 +14,12 @@ const DECISIONS_URL = 'https://openrouter.ai/api/alpha/decisions';
 const EXTRACTIONS_URL = 'https://openrouter.ai/api/alpha/extractions';
 const EXTRACTION_SERVICE = join(HERE, '../../ktor/src/main/kotlin/me/gpipi/extraction/ExtractionService.kt');
 const MAX_ATTEMPTS = 4;
+// The note question as first written; a variant's `noteQuestion` overrides any of these fields.
+const NOTE_DEFAULTS = {
+  instructions: 'Which words in the message are a useful extra detail that is not the amount, the shop, or the budget category?',
+  option: 'The words "{span}"',
+  none: 'There is no such detail.',
+};
 const JST = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Tokyo', weekday: 'long', hour: '2-digit', minute: '2-digit', hour12: false,
 });
@@ -51,6 +57,10 @@ const only = args.only?.split(',');
 const variants = JSON.parse(readFileSync(join(HERE, args.variants), 'utf8'))
   .filter((v) => !only || only.includes(v.id));
 if (variants.length === 0) throw new Error(`No variants match --only ${args.only}`);
+
+// Words in category names ("weekend", "eat", "groceries"...): a note made only of these says
+// nothing the category doesn't.
+const CATEGORY_WORDS = new Set(dataset.categories.flatMap((c) => c.name.toLowerCase().split(/\s+/)));
 
 const senders = Object.fromEntries(
   (process.env.PROBE_SENDERS ?? '').split(';').filter(Boolean).map((pair) => pair.split('=').map((s) => s.trim())),
@@ -199,7 +209,7 @@ function decisionsRequest(v, item, categories) {
           instructions,
           criteria: Object.fromEntries(categories.map((c) => [c.name, c.description])),
         },
-        ...(candidates && extractionQuestions(candidates)),
+        ...(candidates && extractionQuestions(candidates, v.noteQuestion)),
       },
       ...v.params,
     },
@@ -226,7 +236,8 @@ function extractionCandidates(message) {
   return { amounts, spans: [...spans] };
 }
 
-function extractionQuestions({ amounts, spans }) {
+function extractionQuestions({ amounts, spans }, noteConfig = {}) {
+  const note = { ...NOTE_DEFAULTS, ...noteConfig };
   const questions = {};
   if (amounts.length > 1) {
     questions.amount = {
@@ -244,9 +255,11 @@ function extractionQuestions({ amounts, spans }) {
     };
     questions.note = {
       type: 'choice',
-      instructions: 'Which words in the message are a useful extra detail that is not the amount, the shop, or the budget category?',
-      criteria: options('There is no such detail.'),
+      instructions: note.instructions,
+      criteria: { ...Object.fromEntries(spans.map((s) => [s, note.option.replace('{span}', s)])), none: note.none },
     };
+    // A choice always returns its top option; a yes/no gate gives a probability to threshold.
+    if (note.gate) questions.note_gate = { type: 'noul', instructions: note.gate.instructions };
   }
   return questions;
 }
@@ -293,7 +306,11 @@ async function classify(v, item) {
     const { url, body, candidates } = buildRequest(v, item);
     const { json, latencyMs } = await post(url, body);
     const parse = { chat: parseChat, decisions: parseDecision, extractions: parseExtraction }[v.kind];
-    const parsed = parse(json, candidates);
+    const parsed = parse(json, candidates, v);
+    // ExtractionService keeps a chat note only when it is copied from the message.
+    if (v.kind === 'chat' && parsed.note_pred && !item.text.toLowerCase().includes(parsed.note_pred.toLowerCase())) {
+      parsed.note_pred = null;
+    }
     return {
       ...base, ok: true, ...parsed,
       correct: parsed.predicted == null ? null : parsed.predicted === item.final,
@@ -315,6 +332,7 @@ function parseChat(json) {
     confidence: out.confidence ?? null,
     amount_pred: out.amount ?? null,
     merchant_pred: out.merchant ?? null,
+    note_pred: out.note?.trim() || null,
     cost: usage.cost ?? null,
     prompt_tokens: usage.prompt_tokens ?? null,
     completion_tokens: usage.completion_tokens ?? null,
@@ -322,7 +340,7 @@ function parseChat(json) {
   };
 }
 
-function parseDecision(json, candidates) {
+function parseDecision(json, candidates, v) {
   const answer = json.answers?.category;
   if (!answer?.choice) throw new Error(`No choice: ${JSON.stringify(json).slice(0, 300)}`);
   const ranked = Object.entries(answer.probabilities ?? {}).sort((a, b) => b[1] - a[1]);
@@ -330,6 +348,12 @@ function parseDecision(json, candidates) {
     const choice = json.answers[field]?.choice;
     return choice == null || choice === 'none' ? null : choice;
   };
+  const merchant = candidates && span('merchant');
+  const noteChoice = candidates && span('note');
+  const noteGate = json.answers.note_gate?.noul ?? null;
+  const note = keepNote(noteChoice, noteGate, merchant, v.noteQuestion);
+  // Without a shop, the merchant question tends to pick the item words; the note owns them.
+  const clash = v.noteQuestion?.noteOverMerchant && note && note.toLowerCase() === merchant?.toLowerCase();
   return {
     predicted: answer.choice,
     confidence: answer.confidence ?? null,
@@ -337,12 +361,26 @@ function parseDecision(json, candidates) {
     probabilities: answer.probabilities ?? null,
     ...(candidates && {
       amount_pred: Number(json.answers.amount?.choice ?? candidates.amounts[0] ?? NaN) || null,
-      merchant_pred: span('merchant'),
-      note_pred: span('note'),
+      merchant_pred: clash ? null : merchant,
+      note_pred: note,
+      // Raw answers, so gate thresholds and cleanup rules can be re-scored without new calls.
+      merchant_choice: merchant,
+      note_choice: noteChoice,
+      note_gate: noteGate,
     }),
     cost: json.usage?.cost ?? null,
     prompt_tokens: json.usage?.input_tokens ?? null,
   };
+}
+
+// Applies a variant's note rules: `gate.threshold` on the yes/no gate, `dropIfMerchant`, and
+// `dropCategoryWords`. `noteOverMerchant` is applied by the caller, since it changes the merchant.
+function keepNote(note, gate, merchant, config = {}) {
+  if (!note) return null;
+  if (config.gate && (gate ?? 0) < config.gate.threshold) return null;
+  if (config.dropIfMerchant && note.toLowerCase() === merchant?.toLowerCase()) return null;
+  if (config.dropCategoryWords && note.toLowerCase().split(/\s+/).every((w) => CATEGORY_WORDS.has(w))) return null;
+  return note;
 }
 
 // Text-only extraction models return the amount as written ("1,500円"), so keep its digits.

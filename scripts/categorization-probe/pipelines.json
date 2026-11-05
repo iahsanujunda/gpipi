@@ -34,5 +34,10 @@
   {"id": "jev-ctx-hist-extract (single model)", "category": "jev-ctx-hist-extract", "extract": "jev-ctx-hist-extract"},
   {"id": "pplx-ctx-hist-extract (single model)", "category": "pplx-ctx-hist-extract", "extract": "pplx-ctx-hist-extract"},
   {"id": "pplxf-ctx-hist-extract (single model)", "category": "pplxf-ctx-hist-extract", "extract": "pplxf-ctx-hist-extract"},
-  {"id": "clef-ctx-hist-extract (single model)", "category": "clef-ctx-hist-extract", "extract": "clef-ctx-hist-extract"}
+  {"id": "clef-ctx-hist-extract (single model)", "category": "clef-ctx-hist-extract", "extract": "clef-ctx-hist-extract"},
+  {"id": "jev-note-item (single model)", "category": "jev-note-item", "extract": "jev-note-item"},
+  {"id": "jev-note-item-gate (single model)", "category": "jev-note-item-gate", "extract": "jev-note-item-gate"},
+  {"id": "jev-note-item-gate-clean (single model)", "category": "jev-note-item-gate-clean", "extract": "jev-note-item-gate-clean"},
+  {"id": "ds-prod (single model)", "category": "ds-prod", "extract": "ds-prod"},
+  {"id": "jev-note-final (single model)", "category": "jev-note-final", "extract": "jev-note-final"}
 ]

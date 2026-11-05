@@ -51,6 +51,7 @@ Each run writes `runs/<run>/<variant>.jsonl` (one record per message) and `summa
 | `history` | Send up to this many of the sender's earlier confirmed messages with their categories. Only messages before the one being classified are used. |
 | `instructions` | Decisions only. Overrides the default question text. |
 | `extract` | Decisions only. Also asks for amount, merchant, and note in the same request: the probe finds candidate numbers and word spans in the message and the model picks one (or "none"), as in Jev Lab's extraction demo. |
+| `noteQuestion` | Decisions with `extract` only. Rewords the note question (`instructions`, `option` with `{span}`, `none`) and adds cleanup: `gate` (`instructions`, `threshold`) asks a yes/no question and keeps the note only at or above the threshold; `dropIfMerchant` drops a note equal to the merchant; `dropCategoryWords` drops a note made only of words from category names; `noteOverMerchant` keeps such a note and clears the merchant instead. The raw `note_choice`, `note_gate`, and `merchant_choice` are recorded so rules can be re-scored offline. |
 | `params` | Merged into the request body as-is: `temperature`, `reasoning`, `provider`, and so on. |
 | `note` | Free text for humans. |
 

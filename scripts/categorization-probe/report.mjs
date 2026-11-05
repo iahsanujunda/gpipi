@@ -65,6 +65,7 @@ export function summarizeRun(runDir, { baseline } = {}) {
     '',
     table(header, rows),
     '',
+    ...noteSection(results, dataset),
     ...pipelineSection(results),
     '## Most common mistakes (predicted → confirmed)',
     '',
@@ -125,6 +126,36 @@ function pipelineSection(results) {
     '',
     table(['pipeline', 'n', 'category correct', 'amount ok', 'merchant same as prod', 'latency p50 / p95 ms',
       'cost per 1k messages', 'cost per 1k correct categories'], rows),
+    '',
+  ];
+}
+
+// Production's notes are the old model's unconfirmed guess, and it filled one in only
+// sometimes, so "matches" and "where production had none" describe agreement, not accuracy.
+function noteSection(results, dataset) {
+  const prodNote = new Map(dataset.items.map((i) => [i.id, i.note ?? null]));
+  const norm = (s) => (s ?? '').trim().toLowerCase();
+  const words = (s) => new Set(norm(s).split(/\s+/).filter(Boolean));
+  const rows = [...results].flatMap(([id, records]) => {
+    const ok = records.filter((r) => r.ok && 'note_pred' in r);
+    if (!ok.length) return [];
+    const withProd = ok.filter((r) => prodNote.get(r.id));
+    const withoutProd = ok.filter((r) => !prodNote.get(r.id));
+    const overlaps = (r) => r.note_pred && [...words(r.note_pred)].some((w) => words(prodNote.get(r.id)).has(w));
+    return [[
+      id,
+      `${ok.filter((r) => r.note_pred).length} (${pct(ok, (r) => r.note_pred)})`,
+      `${withProd.filter((r) => norm(r.note_pred) === norm(prodNote.get(r.id))).length} / ${withProd.filter(overlaps).length} of ${withProd.length}`,
+      `${withoutProd.filter((r) => r.note_pred).length} of ${withoutProd.length}`,
+      ok.filter((r) => r.note_pred && norm(r.note_pred) === norm(r.merchant_pred)).length,
+    ]];
+  });
+  if (!rows.length) return [];
+  return [
+    '## Notes',
+    '',
+    table(['variant', 'notes filled', 'same as production note: exact / shares a word', 'notes where production had none',
+      'note repeats the merchant'], rows),
     '',
   ];
 }

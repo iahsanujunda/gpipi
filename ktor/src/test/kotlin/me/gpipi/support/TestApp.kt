@@ -10,7 +10,9 @@ import io.ktor.server.testing.ApplicationTestBuilder
 fun ApplicationTestBuilder.configureWithTestDb(
     signingSecret: String = "test-signing-secret",
     appEnv: String? = null,   // null → app.env falls back to PROD from application.conf
+    expenseExtractor: String? = null,   // null → "decisions" from application.conf
 ) = configure {
+    if (expenseExtractor != null) put("openrouter.expenseExtractor", expenseExtractor)
     put("slack.signingSecret", signingSecret)
     // Dummy secrets so configureRouting's fail-fast guards pass; nothing in these tests
     // calls Slack or OpenRouter for real. openrouter.model/url resolve from application.conf.

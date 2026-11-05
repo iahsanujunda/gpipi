@@ -122,6 +122,20 @@ class ExtractionServiceTest : PersistenceTest() {
     }
 
     @Test
+    fun `extract from an ExpenseMessage sends the full Slack text, as before`() {
+        seedCategory("Eating Out")
+        coEvery { orClient.chat("<@BOT> 1500 for ramen", any(), any(), any()) } returns okResult("Eating Out")
+
+        val result = runBlocking {
+            service().extract(
+                ExpenseMessage(text = "<@BOT> 1500 for ramen", body = "1500 for ramen", senderId = "U1", slackTs = "1.0"),
+            )
+        }
+
+        assertEquals("Eating Out", result.extraction.category)
+    }
+
+    @Test
     fun `extract discards model-authored commentary that was not in the message`() {
         seedCategory("Transport")
         coEvery { orClient.chat(any(), any(), any(), any()) } returns ChatResult(

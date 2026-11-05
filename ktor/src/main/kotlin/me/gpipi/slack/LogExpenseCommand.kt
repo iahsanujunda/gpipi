@@ -3,8 +3,9 @@ package me.gpipi.slack
 import java.util.UUID
 import me.gpipi.config.dbQuery
 import me.gpipi.expense.ExpenseDraftRepository
+import me.gpipi.extraction.ExpenseExtractor
+import me.gpipi.extraction.ExpenseMessage
 import me.gpipi.extraction.ExtractionException
-import me.gpipi.extraction.ExtractionService
 import me.gpipi.inbound.InboundRepository
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.slf4j.LoggerFactory
@@ -14,7 +15,7 @@ private val logExpenseLog = LoggerFactory.getLogger(LogExpenseCommand::class.jav
 class LogExpenseCommand(
     private val db: Database,
     private val inboundRepo: InboundRepository,
-    private val extractionService: ExtractionService,
+    private val extractor: ExpenseExtractor,
     private val draftRepo: ExpenseDraftRepository,
     private val slack: SlackClient,
 ) : SlackCommand {
@@ -26,7 +27,9 @@ class LogExpenseCommand(
         inboundMessageId: UUID,
     ): SlackCommandOutcome {
         val result = try {
-            extractionService.extract(msg.text)
+            extractor.extract(
+                ExpenseMessage(text = msg.text, body = msg.body, senderId = msg.userId, slackTs = msg.ts),
+            )
         } catch (ex: ExtractionException) {
             logExpenseLog.error("Expense extraction failed", ex)
             dbQuery(db) {

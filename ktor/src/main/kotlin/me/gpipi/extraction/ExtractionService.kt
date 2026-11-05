@@ -43,7 +43,10 @@ Categories:
 class ExtractionService(
     private val activeCategories: ActiveCategoryReader,
     private val orClient: OpenRouterClient,
-) {
+) : ExpenseExtractor {
+    // The chat prompt reads only the text, mention included, as it always has.
+    override suspend fun extract(message: ExpenseMessage): ExtractionResult = extract(message.text)
+
     fun buildSystemPrompt(categories: List<CategoryRow>): String =
         SYSTEM_PROMPT_TEMPLATE.replace(
             "{{CATEGORIES}}",

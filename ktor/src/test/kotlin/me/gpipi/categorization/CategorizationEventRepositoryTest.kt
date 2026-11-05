@@ -1,5 +1,6 @@
 package me.gpipi.categorization
 
+import java.time.OffsetDateTime
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -12,11 +13,14 @@ import me.gpipi.expense.ExpenseRepository
 import me.gpipi.extraction.Extraction
 import me.gpipi.generated.db.base.public1.CategorizationEvent
 import me.gpipi.generated.db.base.public1.Category
+import me.gpipi.generated.db.base.public1.InboundMessage
 import me.gpipi.inbound.InboundRepository
 import me.gpipi.support.PersistenceTest
 import me.gpipi.support.insertTestCategory
 import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.update
 
 class CategorizationEventRepositoryTest : PersistenceTest() {
     private val repo = CategorizationEventRepository()
@@ -102,5 +106,42 @@ class CategorizationEventRepositoryTest : PersistenceTest() {
         val row = query { CategorizationEvent.selectAll().single() }
         assertNull(row[CategorizationEvent.confidence])
         assertNull(row[CategorizationEvent.model])
+    }
+
+    @Test
+    fun `recentForSender returns the sender's latest confirmed messages oldest first`() {
+        val predicted = givenCategory("Leisure")
+        val eatingOut = givenCategory("Eating Out")
+        val transport = givenCategory("Transport")
+        givenConfirmed("Ev1", "U1", "<@BOT> 900 ramen", predicted, eatingOut, minutesAgo = 30)
+        givenConfirmed("Ev2", "U1", "<@BOT> 220 bus", transport, transport, minutesAgo = 20)
+        givenConfirmed("Ev3", "U2", "<@BOT> 5000 sushi", eatingOut, eatingOut, minutesAgo = 15)
+        givenConfirmed("Ev4", "U1", "<@BOT> 1200 komeda", predicted, eatingOut, minutesAgo = 10)
+
+        val past = query { repo.recentForSender("U1", limit = 2) }
+
+        assertEquals(
+            listOf(PastExpense("220 bus", "Transport"), PastExpense("1200 komeda", "Eating Out")),
+            past,
+        )
+    }
+
+    private fun givenConfirmed(
+        eventId: String,
+        userId: String,
+        text: String,
+        predicted: UUID,
+        final: UUID,
+        minutesAgo: Long,
+    ) = query {
+        val msgId = inboundRepository.captureOrSkip(eventId, userId, "C1", text, "1751700000.000100")!!
+        InboundMessage.update({ InboundMessage.id eq msgId }) {
+            it[receivedAt] = OffsetDateTime.now().minusMinutes(minutesAgo)
+        }
+        val expenseId = expenseRepository.insert(
+            Extraction(amount = 100, merchant = null, category = "any", confidence = 0.5),
+            inboundMessageId = msgId, userId = userId, categoryId = final,
+        )
+        repo.insert(msgId, expenseId, predictedCategoryId = predicted, finalCategoryId = final, confidence = 0.5, model = null)
     }
 }

@@ -11,10 +11,11 @@ import kotlinx.coroutines.runBlocking
 import me.gpipi.category.CategoryRow
 import me.gpipi.config.dbQuery
 import me.gpipi.expense.ExpenseDraftRepository
+import me.gpipi.extraction.ExpenseExtractor
+import me.gpipi.extraction.ExpenseMessage
 import me.gpipi.extraction.Extraction
 import me.gpipi.extraction.ExtractionException
 import me.gpipi.extraction.ExtractionResult
-import me.gpipi.extraction.ExtractionService
 import me.gpipi.generated.db.base.public1.Category
 import me.gpipi.generated.db.base.public1.Expense
 import me.gpipi.generated.db.base.public1.ExpenseDraft
@@ -30,12 +31,12 @@ class LogExpenseCommandTest : PersistenceTest() {
     private val testModel = "resolved/model-version"
     private val inboundRepo = InboundRepository()
     private val draftRepo = ExpenseDraftRepository()
-    private val extractionService = mockk<ExtractionService>()
+    private val extractor = mockk<ExpenseExtractor>()
     private val slack = mockk<SlackClient>(relaxUnitFun = true)
     private val command = LogExpenseCommand(
         db = db,
         inboundRepo = inboundRepo,
-        extractionService = extractionService,
+        extractor = extractor,
         draftRepo = draftRepo,
         slack = slack,
     )
@@ -47,6 +48,12 @@ class LogExpenseCommandTest : PersistenceTest() {
         ts = "1751700000.000100",
         text = "<@BOT> 1500 for ramen",
         body = "1500 for ramen",
+    )
+    private val expenseMessage = ExpenseMessage(
+        text = message.text,
+        body = message.body,
+        senderId = message.userId,
+        slackTs = message.ts,
     )
 
     private fun <T> query(block: () -> T): T = runBlocking {
@@ -84,7 +91,7 @@ class LogExpenseCommandTest : PersistenceTest() {
     fun `handle creates a pending draft and posts its card for a captured inbound message`() {
         givenCategory()
         val inboundMessageId = givenInboundMessage()
-        coEvery { extractionService.extract(message.text) } returns ExtractionResult(
+        coEvery { extractor.extract(expenseMessage) } returns ExtractionResult(
             extraction = Extraction(
                 amount = 1_500,
                 currency = "JPY",
@@ -117,7 +124,7 @@ class LogExpenseCommandTest : PersistenceTest() {
     @Test
     fun `handle marks extraction failure and posts an apology`() {
         val inboundMessageId = givenInboundMessage()
-        coEvery { extractionService.extract(message.text) } throws ExtractionException("bad json")
+        coEvery { extractor.extract(expenseMessage) } throws ExtractionException("bad json")
 
         runBlocking {
             command.handle(message, inboundMessageId)

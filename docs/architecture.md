@@ -86,7 +86,7 @@ me.gpipi
 ├── slack/           signed adapters, Block Kit, command dispatch
 ├── auth/            nonce mint/redeem and session routes
 ├── inbound/         Slack capture, deduplication, and statuses
-├── extraction/      expense prompt/schema and structured result
+├── extraction/      expense extractors (chat prompt/schema, Decisions questions)
 ├── expense/         pending drafts, final expenses, activity reads
 ├── category/        budget lines, period math, carry-forward
 ├── account/         wallets, balances, movements, transaction feed
@@ -95,7 +95,7 @@ me.gpipi
 │   ├── imports/     persisted Google Sheet import/review workflow
 │   ├── google/      OAuth, encrypted credentials, Drive/Sheets gateways
 │   └── writes/      destination matching, preview, write, verification
-├── ai/              provider-neutral structured extraction client
+├── ai/              OpenRouter chat (structured extraction) and Decisions clients
 ├── config/          database bootstrap and dbQuery transaction helper
 ├── health/          liveness and readiness routes
 └── dev/             DEV-only extraction diagnostic
@@ -145,7 +145,12 @@ Matching does no I/O. Commands own their dependencies; the dispatcher owns captu
   </a>
 </p>
 
-The model proposes `amount`, JPY currency, merchant, category, confidence, and an optional verbatim note. It receives only active, Slack-loggable categories. The prompt and JSON Schema are built from the same category snapshot, and category is a strict enum.
+The model proposes `amount`, JPY currency, merchant, category, confidence, and an optional verbatim note. It receives only active, Slack-loggable categories. `OPENROUTER_EXPENSE_EXTRACTOR` selects one of two extractors behind `ExpenseExtractor`:
+
+- `decisions` (default): `DecisionExtractionService` sends one request to a Decisions model (`OPENROUTER_DECISION_MODEL`, Jev by default). Category is a choice among the active categories. Amount, merchant, and note are choices among numbers and word spans found in the message, so the model cannot invent a value. The request also carries the sender's name (`SLACK_SENDER_NAMES`), the time sent in Japan time, and the sender's last 40 confirmed messages with their final categories. A message with no written number, or a failed Decisions call, goes to the chat extractor.
+- `chat`: `ExtractionService` builds the prompt and JSON Schema from the same category snapshot, with category as a strict enum.
+
+`scripts/categorization-probe` replays confirmed messages against candidate models and settings before a switch.
 
 Every expense currently requires human review. The Block Kit card preselects the prediction and offers **Confirm** and **Not an expense**. A conditional `PENDING` transition ensures only one action wins.
 
@@ -276,6 +281,8 @@ Writing a completed workout is also persisted as a state machine:
 ## AI and external integration boundary
 
 `OpenRouterClient` sends chat-completions requests with strict JSON Schema, required provider parameter support, and response healing. The configured default is `deepseek/deepseek-v4-flash`; training extraction can use a separately configured model and high reasoning effort.
+
+`OpenRouterDecisionsClient` calls the alpha Decisions API (`/api/alpha/decisions`), which answers typed questions about a `state` with a choice and its probabilities instead of generated text. Only expense extraction uses it.
 
 Callers define their own extraction specification:
 

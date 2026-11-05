@@ -24,4 +24,18 @@ class ServerTest {
         assertEquals(HttpStatusCode.OK, client.get("/health/ready").status)
     }
 
+    @Test
+    fun `boots with the chat expense extractor`() = testApplication {
+        configureWithTestDb(expenseExtractor = "chat")
+        assertEquals(HttpStatusCode.OK, client.get("/health").status)
+    }
+
+    @Test
+    fun `refuses to boot with an unknown expense extractor`() = testApplication {
+        // A typo must stop startup, not surface as a failed extraction on the first Slack message.
+        configureWithTestDb(expenseExtractor = "decision")
+        val error = assertFailsWith<IllegalStateException> { client.get("/health") }
+        assertContains(error.message.orEmpty(), "OPENROUTER_EXPENSE_EXTRACTOR must be 'decisions' or 'chat'")
+    }
+
 }

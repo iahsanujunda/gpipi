@@ -12,6 +12,7 @@ import io.ktor.server.auth.authenticate
 import io.ktor.server.plugins.cors.routing.CORS
 import io.ktor.server.routing.routing
 import me.gpipi.ai.OpenRouterClient
+import me.gpipi.ai.OpenRouterDecisionsClient
 import me.gpipi.ai.OpenRouterReasoningEffort
 import me.gpipi.account.AccountRepository
 import me.gpipi.account.AccountService
@@ -29,6 +30,8 @@ import me.gpipi.dev.devRoutes
 import me.gpipi.expense.ExpenseDraftRepository
 import me.gpipi.expense.ExpenseRepository
 import me.gpipi.expense.expenseApiRoutes
+import me.gpipi.extraction.DecisionExtractionService
+import me.gpipi.extraction.ExpenseExtractor
 import me.gpipi.extraction.ExtractionService
 import me.gpipi.health.healthRoutes
 import me.gpipi.inbound.InboundRepository
@@ -139,6 +142,24 @@ fun Application.configureRouting() {
         activeCategories = activeCategoryCatalog,
         orClient = orClient,
     )
+    val expenseExtractorKind = cfg.property("openrouter.expenseExtractor").getString()
+    log.info("Expense extractor: $expenseExtractorKind")
+    val expenseExtractor: ExpenseExtractor = when (expenseExtractorKind) {
+        "chat" -> extractionService
+        "decisions" -> DecisionExtractionService(
+            db = db,
+            activeCategories = activeCategoryCatalog,
+            eventRepo = CategorizationEventRepository(),
+            client = OpenRouterDecisionsClient(
+                openRouterHttpClient,
+                openRouterKey,
+                cfg.property("openrouter.decisionModel").getString(),
+            ),
+            senderNames = DecisionExtractionService.parseSenderNames(cfg.property("slack.senderNames").getString()),
+            fallback = extractionService,
+        )
+        else -> error("OPENROUTER_EXPENSE_EXTRACTOR must be 'decisions' or 'chat', got '$expenseExtractorKind'")
+    }
     val shoppingRepository = ShoppingRepository()
     val shoppingService = ShoppingService(db, shoppingRepository)
     val shoppingExtractionService = ShoppingExtractionService(orClient)
@@ -189,7 +210,7 @@ fun Application.configureRouting() {
         default = LogExpenseCommand(
             db = db,
             inboundRepo = inboundRepo,
-            extractionService = extractionService,
+            extractor = expenseExtractor,
             draftRepo = ExpenseDraftRepository(),
             slack = slack,
         ),
@@ -233,7 +254,7 @@ fun Application.configureRouting() {
         }
         if (isDev) {
             log.warn("DEV routes enabled — /dev/extract calls OpenRouter unauthenticated. Never set APP_ENV=DEV in prod.")
-            devRoutes(extractionService)
+            devRoutes(expenseExtractor)
         }
     }
 }

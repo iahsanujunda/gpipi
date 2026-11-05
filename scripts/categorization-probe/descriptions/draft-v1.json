@@ -1,0 +1,14 @@
+{
+  "Billing": "Anything charged to the credit card: cloud and software services such as Render, Fly.io or Supabase, itscom internet and its service charges, TEPCO electricity, and online purchases paid by card.",
+  "Commute": "Transport for family outings and everyday trips: train and bus fares, PASMO top-ups, bike share, and driving lessons.",
+  "Energy Bills": "Electricity and gas bills that are not charged to the credit card.",
+  "Groceries": "Regular weekly food shopping for home: supermarket runs, vegetables, eggs, bread, snacks, and ready-made food eaten at home.",
+  "Jajan Kantor Panda": "Panda's own small spending on office days, logged by Panda only: sauna, gym, running, haircuts, conbini, weekday coffee, vending machine drinks, and PASMO or bicycle costs for getting to the office.",
+  "Leisure": "Special occasions rather than everyday meals: outings and activities such as playgrounds, trips and trekking, transport to them, celebration meals such as yakiniku, and food bought for a gathering with friends. Everyday restaurants, cafés and treats belong in Weekend eat.",
+  "Mipi": "Expenses for Mipi, our child: diapers (popok, omutsu), clothes, baby food, and baby supplies.",
+  "Mira": "Mira's (also called manda) personal spending: Mira's own coffee, drinks and snacks, personal care and hygiene items, books, hobby and baking supplies, and hangouts with friends.",
+  "Monthly groceries": "The monthly bulk stock-up: rice, halal meat, bulk supermarket shopping such as Gyomu Super, toiletries and hygiene products for the household.",
+  "Sapi mupi": "Expenses for Sapi Mupi, our cat: cat food and treats, litter and supplies, and occasional vet visits.",
+  "Utility": "Internet, phone and water bills that are not charged to the credit card.",
+  "Weekend eat": "Eating out and treats for the family on any day of the week, not only weekends: restaurants, cafés, fast food, takeaway, and sweets or snacks from conbini and bakeries."
+}

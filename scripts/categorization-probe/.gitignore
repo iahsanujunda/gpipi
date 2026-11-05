@@ -1,0 +1,4 @@
+# Real household messages and per-message results. This repo is public.
+data/
+runs/
+.env

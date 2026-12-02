@@ -13,6 +13,19 @@ data class TrainingProgramRecord(
     val active: Boolean,
 )
 
+/** One row of the program list: the program plus what the member needs to tell blocks apart. */
+data class TrainingProgramSummaryRecord(
+    val id: UUID,
+    val name: String,
+    val note: String?,
+    val startsOn: LocalDate?,
+    val active: Boolean,
+    val firstWeekNumber: Int?,
+    val lastWeekNumber: Int?,
+    val lastPerformedOn: LocalDate?,
+    val sheetLinked: Boolean,
+)
+
 data class ExerciseCatalogRecord(
     val id: UUID,
     val name: String,

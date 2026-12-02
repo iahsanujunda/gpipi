@@ -28,6 +28,19 @@ data class TrainingProgramResponse(
 )
 
 @Serializable
+data class TrainingProgramSummaryResponse(
+    val id: String,
+    val name: String,
+    val note: String?,
+    val startsOn: String?,
+    val active: Boolean,
+    val firstWeekNumber: Int?,
+    val lastWeekNumber: Int?,
+    val lastPerformedOn: String?,
+    val sheetLinked: Boolean,
+)
+
+@Serializable
 data class ExerciseCatalogResponse(
     val id: String,
     val name: String,
@@ -410,6 +423,18 @@ private suspend fun <T, R : Any> ApplicationCall.respondRead(
 
 private fun TrainingProgramRecord.toResponse() = TrainingProgramResponse(
     id.toString(), name, note, startsOn?.toString(), active,
+)
+
+private fun TrainingProgramSummaryRecord.toResponse() = TrainingProgramSummaryResponse(
+    id = id.toString(),
+    name = name,
+    note = note,
+    startsOn = startsOn?.toString(),
+    active = active,
+    firstWeekNumber = firstWeekNumber,
+    lastWeekNumber = lastWeekNumber,
+    lastPerformedOn = lastPerformedOn?.toString(),
+    sheetLinked = sheetLinked,
 )
 
 private fun ExerciseCatalogRecord.toResponse() = ExerciseCatalogResponse(

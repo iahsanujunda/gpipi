@@ -12,6 +12,8 @@ const mockPutSet = vi.fn()
 const mockDeleteSet = vi.fn()
 const mockUpdateSession = vi.fn()
 const mockLifecycle = vi.fn()
+const mockPrograms = vi.fn()
+const mockActivate = vi.fn()
 
 vi.mock('@/training/queries', () => ({
   useTrainingOverview: (week) => mockUseTrainingOverview(week),
@@ -21,6 +23,8 @@ vi.mock('@/training/queries', () => ({
   useUpdateTrainingSession: () => mockUpdateSession(),
   useTrainingLifecycle: (action) => mockLifecycle(action),
   useTrainingWriteStatus: () => ({ data: { state: 'NOT_WRITTEN' }, isPending: false }),
+  useTrainingPrograms: () => mockPrograms(),
+  useActivateTrainingProgram: () => mockActivate(),
 }))
 
 function mutation(overrides = {}) {
@@ -74,6 +78,8 @@ describe('training iteration 1 pages', () => {
     mockPutSet.mockReturnValue(mutation())
     mockDeleteSet.mockReturnValue(mutation())
     mockUpdateSession.mockReturnValue(mutation())
+    mockActivate.mockReturnValue(mutation())
+    mockPrograms.mockReturnValue({ data: [], isPending: false, isError: false })
   })
 
   it('shows a selected historical week with a one-tap return to current', () => {
@@ -96,7 +102,7 @@ describe('training iteration 1 pages', () => {
 
     expect(screen.getByRole('heading', { name: 'Week 2' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'M1' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Edit M1 program' })).toHaveAttribute('href', '/training/program/program-1')
+    expect(screen.getByRole('button', { name: 'M1 program options' })).toBeInTheDocument()
     expect(screen.queryByText('Program settings')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Current · Week 3' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Review' })).toHaveAttribute(
@@ -104,6 +110,72 @@ describe('training iteration 1 pages', () => {
       '/training/weeks/2/workouts/workout-a',
     )
     expect(screen.queryByRole('button', { name: 'Add workout' })).not.toBeInTheDocument()
+  })
+
+  it('opens program details from the program sheet', async () => {
+    const user = userEvent.setup()
+    mockUseTrainingOverview.mockReturnValue({
+      data: { program, currentWeekNumber: 1, selectedWeekNumber: 1, availableWeekNumbers: [1], workouts: [] },
+      isPending: false,
+      isError: false,
+    })
+
+    renderWithProviders(
+      <Routes>
+        <Route path="training/weeks/:weekNumber" element={<TrainingPage />} />
+        <Route path="training/program/:programId" element={<p>Program details page</p>} />
+      </Routes>,
+      { route: '/training/weeks/1' },
+    )
+
+    await user.click(screen.getByRole('button', { name: 'M1 program options' }))
+    const sheet = await screen.findByRole('dialog')
+    expect(within(sheet).getByRole('heading', { name: 'M1' })).toBeInTheDocument()
+    await user.click(within(sheet).getByRole('button', { name: /Program details/ }))
+
+    expect(await screen.findByText('Program details page')).toBeInTheDocument()
+  })
+
+  it('switches programs from the program list, active first and past programs newest first', async () => {
+    const user = userEvent.setup()
+    const activate = mutation()
+    mockActivate.mockReturnValue(activate)
+    mockUseTrainingOverview.mockReturnValue({
+      data: { program, currentWeekNumber: 1, selectedWeekNumber: 1, availableWeekNumbers: [1], workouts: [] },
+      isPending: false,
+      isError: false,
+    })
+    mockPrograms.mockReturnValue({
+      data: [
+        { ...program, firstWeekNumber: 1, lastWeekNumber: 4, lastPerformedOn: '2026-08-02', sheetLinked: true },
+        { id: 'program-0', name: 'Prenatal', active: false, firstWeekNumber: 1, lastWeekNumber: 1, lastPerformedOn: null, sheetLinked: false },
+      ],
+      isPending: false,
+      isError: false,
+    })
+
+    renderWithProviders(
+      <Routes>
+        <Route path="training/weeks/:weekNumber" element={<TrainingPage />} />
+        <Route path="training" element={<p>Training home</p>} />
+      </Routes>,
+      { route: '/training/weeks/1' },
+    )
+
+    await user.click(screen.getByRole('button', { name: 'M1 program options' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /Switch program/ }))
+
+    const active = screen.getByRole('region', { name: 'Active program' })
+    expect(within(active).getByText('M1')).toBeInTheDocument()
+    expect(within(active).getByText('Weeks 1–4 · last trained 2 Aug')).toBeInTheDocument()
+    expect(within(active).queryByRole('button', { name: /Make .* active/ })).not.toBeInTheDocument()
+    const past = screen.getByRole('region', { name: 'Past programs' })
+    expect(within(past).getByText('Week 1 · no Sheet · not trained yet')).toBeInTheDocument()
+
+    await user.click(within(past).getByRole('button', { name: 'Make Prenatal active' }))
+
+    expect(activate.mutateAsync).toHaveBeenCalledWith('program-0')
+    expect(await screen.findByText('Training home')).toBeInTheDocument()
   })
 
   it('offers manual or Sheet authoring only from the current week', async () => {

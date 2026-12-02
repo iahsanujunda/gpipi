@@ -11,9 +11,10 @@ import {
   Typography,
 } from '@mui/material'
 import { Link, useNavigate, useParams } from 'react-router'
-import { AddIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, EditIcon } from '@/app/AppIcons'
+import { AddIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, MoreIcon } from '@/app/AppIcons'
 import { usePageAction } from '@/app/pageActions'
 import AnimatedBottomSheet from '@/components/AnimatedBottomSheet'
+import ProgramSheet from './ProgramSheet'
 import { useTrainingLifecycle, useTrainingOverview } from './queries'
 
 const statusLabels = {
@@ -105,8 +106,12 @@ function TrainingLoading() {
 
 function NoActiveProgram() {
   return (
-    <Stack spacing={2.5} sx={{ maxWidth: 620 }}>
+    <Stack spacing={2.5} sx={{ maxWidth: 620, alignItems: 'flex-start' }}>
       <Typography component="h1" variant="h4">No Active Program</Typography>
+      <Typography color="text.secondary">Create a program to start logging workouts.</Typography>
+      <Button component={Link} startIcon={<AddIcon />} to="/training/program" variant="contained">
+        New program
+      </Button>
     </Stack>
   )
 }
@@ -120,6 +125,7 @@ export default function TrainingPage() {
   const restore = useTrainingLifecycle('restore')
   const [notice, setNotice] = useState(null)
   const [addWorkoutOpen, setAddWorkoutOpen] = useState(false)
+  const [programSheetOpen, setProgramSheetOpen] = useState(false)
   const addProgram = useCallback(() => navigate('/training/program'), [navigate])
 
   usePageAction(useMemo(() => ({
@@ -166,19 +172,22 @@ export default function TrainingPage() {
 
   return (
     <Stack spacing={3}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0 }}>
-        <Typography component="h1" variant="h4" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-          {data.program.name}
-        </Typography>
-        <Button
-          aria-label={`Edit ${data.program.name} program`}
-          component={Link}
-          startIcon={<EditIcon />}
-          to={`/training/program/${data.program.id}`}
-          variant="text"
+      <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-start', justifyContent: 'space-between', minWidth: 0 }}>
+        <Stack spacing={0.25} sx={{ minWidth: 0 }}>
+          <Typography sx={{ color: 'text.secondary', fontSize: '0.6875rem', fontWeight: 750, letterSpacing: '0.09em', textTransform: 'uppercase' }}>
+            Active program
+          </Typography>
+          <Typography component="h1" variant="h4" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+            {data.program.name}
+          </Typography>
+        </Stack>
+        <IconButton
+          aria-label={`${data.program.name} program options`}
+          onClick={() => setProgramSheetOpen(true)}
+          sx={{ border: 1, borderColor: 'divider', borderRadius: 2, flexShrink: 0, width: 44, height: 44 }}
         >
-          Edit
-        </Button>
+          <MoreIcon />
+        </IconButton>
       </Stack>
 
       {notice && <Alert role="status" severity="info" onClose={() => setNotice(null)}>{notice}</Alert>}
@@ -253,6 +262,12 @@ export default function TrainingPage() {
           <Typography color="text.secondary">No workouts yet</Typography>
         )}
       </Box>
+
+      <ProgramSheet
+        onClose={() => setProgramSheetOpen(false)}
+        open={programSheetOpen}
+        program={data.program}
+      />
 
       <AnimatedBottomSheet
         aria-labelledby="add-workout-title"

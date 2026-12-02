@@ -74,12 +74,38 @@ class TrainingRepository {
             .map(::toProgramRecord)
             .singleOrNull()
 
-    fun programs(ownerUserId: String): List<TrainingProgramRecord> =
-        Program
-            .select(Program.id, Program.name, Program.note, Program.startsOn, Program.active)
-            .where { Program.ownerUserId eq ownerUserId }
-            .orderBy(Program.active to SortOrder.DESC, Program.createdAt to SortOrder.DESC)
-            .map(::toProgramRecord)
+    fun programs(ownerUserId: String): List<TrainingProgramSummaryRecord> =
+        rows(
+            """
+            select p.id, p.name, p.note, p.starts_on, p.active,
+                   min(ww.week_number) as first_week_number,
+                   max(ww.week_number) as last_week_number,
+                   max(s.performed_on) as last_performed_on,
+                   exists (
+                       select 1 from sheet_link sl where sl.program_id = p.id and sl.replaced_at is null
+                   ) as sheet_linked
+            from program p
+            left join workout w on w.program_id = p.id
+            left join workout_week ww on ww.workout_id = w.id
+            left join training_session s on s.week_id = ww.id
+            where p.owner_user_id = ?
+            group by p.id
+            order by p.active desc, p.created_at desc
+            """.trimIndent(),
+            listOf(text(ownerUserId)),
+        ) { rs ->
+            TrainingProgramSummaryRecord(
+                id = rs.getObject("id", UUID::class.java),
+                name = rs.getString("name"),
+                note = rs.getString("note"),
+                startsOn = rs.getObject("starts_on", LocalDate::class.java),
+                active = rs.getBoolean("active"),
+                firstWeekNumber = rs.getInt("first_week_number").takeUnless { rs.wasNull() },
+                lastWeekNumber = rs.getInt("last_week_number").takeUnless { rs.wasNull() },
+                lastPerformedOn = rs.getObject("last_performed_on", LocalDate::class.java),
+                sheetLinked = rs.getBoolean("sheet_linked"),
+            )
+        }
 
     fun activateProgram(ownerUserId: String, programId: UUID, now: OffsetDateTime): Boolean {
         val owns = Program

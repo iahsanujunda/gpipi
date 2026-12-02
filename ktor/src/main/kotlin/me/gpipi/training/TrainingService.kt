@@ -41,7 +41,7 @@ class TrainingService(
     suspend fun exercises(ownerUserId: String): List<ExerciseCatalogRecord> =
         dbQuery(db) { repository.exerciseCatalog(ownerUserId) }
 
-    suspend fun programs(ownerUserId: String): List<TrainingProgramRecord> =
+    suspend fun programs(ownerUserId: String): List<TrainingProgramSummaryRecord> =
         dbQuery(db) { repository.programs(ownerUserId) }
 
     suspend fun activateProgram(ownerUserId: String, programId: UUID): TrainingMutationResult =

@@ -341,3 +341,13 @@ export function SearchIcon(props) {
     </SvgIcon>
   )
 }
+
+export function MoreIcon(props) {
+  return (
+    <SvgIcon viewBox="0 0 24 24" {...props}>
+      <circle cx="5" cy="12" r="2" fill="currentColor" />
+      <circle cx="12" cy="12" r="2" fill="currentColor" />
+      <circle cx="19" cy="12" r="2" fill="currentColor" />
+    </SvgIcon>
+  )
+}

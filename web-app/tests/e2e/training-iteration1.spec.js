@@ -100,7 +100,7 @@ test('navigation opens the derived current week and preserves week history retur
 
   await expect(page).toHaveURL(/\/training\/weeks\/3$/)
   await expect(page.getByRole('heading', { name: 'M1', exact: true })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Edit M1 program' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'M1 program options' })).toBeVisible()
   await expect(page.getByText('Program settings')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Week 3', exact: true })).toBeVisible()
   await expect(page.getByText('0 of 2 resolved')).toBeVisible()
@@ -289,7 +289,8 @@ test('manual flow creates program details, then adds a workout from empty curren
 
   await expect(page).toHaveURL(/\/training\/weeks\/1$/)
   await expect(page.getByText('No workouts yet')).toBeVisible()
-  await page.getByRole('link', { name: 'Edit M2 program' }).click()
+  await page.getByRole('button', { name: 'M2 program options' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /Program details/ }).click()
   await expect(page.getByRole('heading', { name: 'Edit Program' })).toBeVisible()
   await expect(page.getByLabel('Program name')).toHaveValue('M2')
   await expect(page.getByLabel('Program note (optional)')).toHaveValue('Pregnancy strength block')
@@ -315,4 +316,39 @@ test('manual flow creates program details, then adds a workout from empty curren
   await expect(page).toHaveURL(/\/training\/weeks\/1$/)
   await expect(page.getByRole('heading', { name: 'Full Body 1' })).toBeVisible()
   await expectNoHorizontalOverflow(page)
+})
+
+test('the program sheet switches to a past program from the program list', async ({ page }) => {
+  let activated = null
+  await page.route('**/api/training/programs', (route) => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify([
+      {
+        id: '60000000-0000-0000-0000-000000000001', name: 'M1', note: null, startsOn: '2026-07-20', active: true,
+        firstWeekNumber: 1, lastWeekNumber: 4, lastPerformedOn: '2026-08-02', sheetLinked: true,
+      },
+      {
+        id: '60000000-0000-0000-0000-000000000002', name: 'Full Body Prenatal', note: null, startsOn: null, active: false,
+        firstWeekNumber: 1, lastWeekNumber: 6, lastPerformedOn: '2026-06-12', sheetLinked: false,
+      },
+    ]),
+  }))
+  await page.route('**/api/training/programs/*/activate', (route) => {
+    activated = route.request().url()
+    return route.fulfill({ status: 204 })
+  })
+
+  await page.goto('/training')
+  await page.getByRole('button', { name: 'M1 program options' }).click()
+  const sheet = page.getByRole('dialog')
+  await expect(sheet.getByRole('heading', { name: 'M1' })).toBeVisible()
+  await sheet.getByRole('button', { name: /Switch program/ }).click()
+
+  await expect(sheet.getByRole('heading', { name: 'Programs' })).toBeVisible()
+  await expect(sheet.getByText('Weeks 1–6 · no Sheet · last trained 12 Jun')).toBeVisible()
+  await expectNoHorizontalOverflow(page)
+  await sheet.getByRole('button', { name: 'Make Full Body Prenatal active' }).click()
+
+  await expect(sheet).toHaveCount(0)
+  expect(activated).toContain('/api/training/programs/60000000-0000-0000-0000-000000000002/activate')
 })

@@ -360,6 +360,43 @@ class TrainingServiceTest : PersistenceTest() {
     }
 
     @Test
+    fun `the program list carries week range, last performed date, and the current Sheet link`() = runBlocking {
+        val first = assertIs<ProgramCreateResult.Created>(service.createProgram(OWNER, programInput()))
+        val strength = found(service.overview(OWNER, 1)).workouts.single { it.workoutName == "Strength A" }
+        val squat = detail(strength.workoutId).groups.flatMap { it.exercises }.single { it.exerciseName == "Squat" }
+        assertEquals(TrainingMutationResult.Updated, service.putSet(OWNER, strength.weekId, squat.prescriptionId, 1, reps(8)))
+        val second = assertIs<ProgramCreateResult.Created>(
+            service.createProgram(OWNER, programInput(name = "M2", movementPrefix = "M2 ")),
+        )
+        transaction(db) {
+            exec(
+                """
+                insert into sheet_link (program_id, spreadsheet_id, spreadsheet_title, connected_by_user_id)
+                values ('${second.id}', 'sheet-m2', 'M2', '$OWNER')
+                """.trimIndent(),
+            )
+            exec(
+                """
+                insert into sheet_link (program_id, spreadsheet_id, spreadsheet_title, connected_by_user_id, replaced_at)
+                values ('${first.id}', 'sheet-old', 'Old', '$OWNER', now())
+                """.trimIndent(),
+            )
+        }
+
+        val programs = service.programs(OWNER)
+
+        assertEquals(listOf(second.id, first.id), programs.map { it.id })
+        val m2 = programs.first()
+        assertEquals(true, m2.active)
+        assertEquals(1 to 2, m2.firstWeekNumber to m2.lastWeekNumber)
+        assertNull(m2.lastPerformedOn)
+        assertEquals(true, m2.sheetLinked)
+        val m1 = programs.last()
+        assertEquals(java.time.LocalDate.parse("2026-08-10"), m1.lastPerformedOn)
+        assertEquals(false, m1.sheetLinked)
+    }
+
+    @Test
     fun `the exercise catalog marks exercises used by the active program`() = runBlocking {
         val first = assertIs<ProgramCreateResult.Created>(service.createProgram(OWNER, programInput()))
         assertIs<ProgramCreateResult.Created>(

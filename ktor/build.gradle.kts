@@ -12,7 +12,7 @@ plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(ktorLibs.plugins.ktor)
     alias(libs.plugins.kotlin.serialization)
-    id("de.quati.pgen") version "0.49.0"
+    id("de.quati.pgen") version "0.52.1"
 }
 
 group = "me"

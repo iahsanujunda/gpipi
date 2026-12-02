@@ -118,6 +118,12 @@ fun Route.trainingImportApiRoutes(
             }
         }
 
+        post("/programs/{programId}/pulls") {
+            val actorId = call.importActorId() ?: return@post
+            val programId = call.importUuid("programId") ?: return@post
+            call.respondImport(imports.pull(actorId, programId, call.receive()), HttpStatusCode.Created)
+        }
+
         get("/imports/{importId}") {
             val actorId = call.importActorId() ?: return@get
             val importId = call.importUuid("importId") ?: return@get

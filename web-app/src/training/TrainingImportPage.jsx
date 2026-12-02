@@ -14,7 +14,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ArrowBackIcon, SheetIcon } from '@/app/AppIcons'
 import ExercisePicker, { ExerciseField } from './ExercisePicker'
 import { GoogleConnection, GoogleSheetSelector } from './GoogleSheetSelector'
@@ -374,6 +374,7 @@ export default function TrainingImportPage() {
   const navigate = useNavigate()
   const { importId } = useParams()
   const [searchParams] = useSearchParams()
+  const pullNotice = useLocation().state?.notice
   const status = useGoogleTrainingStatus()
   const overview = useTrainingOverview()
   const exercises = useTrainingExercises()
@@ -500,6 +501,7 @@ export default function TrainingImportPage() {
         <Typography component="h1" variant="h4">{title}</Typography>
         {data && <Chip label={stepLabel(data.state, hasMapping)} sx={{ alignSelf: 'flex-start' }} />}
       </Stack>
+      {pullNotice && data?.state === 'NEEDS_MAPPING' && <Alert severity="info">{pullNotice}</Alert>}
       {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
       {data?.errorDetail && <Alert severity="error">{data.errorDetail}</Alert>}
 

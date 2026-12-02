@@ -75,24 +75,30 @@ class TrainingService(
         val program = repository.activeProgram(ownerUserId)
             ?: return@dbQuery TrainingReadResult.NoActiveProgram
         val weekNumbers = repository.weekNumbers(program.id)
+        val sheetWeeks = repository.sheetWeekNumbers(program.id)
         if (weekNumbers.isEmpty()) {
-            val selected = selectedWeekNumber ?: 1
-            if (selected != 1) {
+            // Nothing authored yet: the first Sheet week (or Week 1) is an empty current-week projection.
+            val first = sheetWeeks.minOrNull() ?: 1
+            val selected = selectedWeekNumber ?: first
+            if (selected != first && selected !in sheetWeeks) {
                 return@dbQuery TrainingReadResult.Invalid("Week $selected is not authored in this program.")
             }
             return@dbQuery TrainingReadResult.Found(
                 WeekOverviewRecord(
                     program = program,
-                    currentWeekNumber = 1,
-                    selectedWeekNumber = 1,
-                    availableWeekNumbers = listOf(1),
+                    currentWeekNumber = first,
+                    selectedWeekNumber = selected,
+                    availableWeekNumbers = listOf(first),
                     workouts = emptyList(),
+                    sheetWeekNumbers = sheetWeeks,
                 ),
             )
         }
         val current = repository.currentWeekNumber(program.id)
-        val selected = selectedWeekNumber ?: current ?: weekNumbers.last()
-        if (selected !in weekNumbers) {
+        // With every authored week resolved, the next Sheet week not yet pulled is the next step.
+        val nextSheetWeek = if (current == null) sheetWeeks.filter { it > weekNumbers.last() }.minOrNull() else null
+        val selected = selectedWeekNumber ?: current ?: nextSheetWeek ?: weekNumbers.last()
+        if (selected !in weekNumbers && selected !in sheetWeeks) {
             return@dbQuery TrainingReadResult.Invalid("Week $selected is not authored in this program.")
         }
         TrainingReadResult.Found(
@@ -101,7 +107,10 @@ class TrainingService(
                 currentWeekNumber = current,
                 selectedWeekNumber = selected,
                 availableWeekNumbers = weekNumbers,
-                workouts = repository.weekWorkouts(program.id, selected),
+                workouts = if (selected in weekNumbers) repository.weekWorkouts(program.id, selected) else emptyList(),
+                sheetWeekNumbers = sheetWeeks,
+                resolvedWeekNumbers = repository.resolvedWeekNumbers(program.id),
+                authoredWeekNumbers = weekNumbers,
             ),
         )
     }

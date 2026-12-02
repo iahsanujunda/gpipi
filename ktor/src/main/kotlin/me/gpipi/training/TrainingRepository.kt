@@ -186,7 +186,31 @@ class TrainingRepository {
                 s.id as session_id,
                 s.performed_on,
                 s.updated_at,
-                coalesce(active_sets.set_count, 0) as set_count
+                coalesce(active_sets.set_count, 0) as set_count,
+                (
+                    select max(ti.applied_at)
+                    from training_import_week tiw
+                    join training_import_tab tit on tit.id = tiw.import_tab_id
+                    join training_import ti on ti.id = tit.import_id
+                    where tiw.target_week_id = ww.id and ti.state = 'APPLIED'
+                ) as pulled_at,
+                coalesce(
+                    (
+                        select stl.google_sheet_id
+                        from sheet_tab_link stl join sheet_link sl on sl.id = stl.sheet_link_id
+                        where stl.workout_id = w.id and stl.decision = 'WORKOUT' and sl.replaced_at is null
+                        limit 1
+                    ),
+                    (
+                        select swl.google_sheet_id
+                        from sheet_week_link swl
+                        join sheet_link sl on sl.id = swl.sheet_link_id
+                        join workout_week sww on sww.id = swl.week_id
+                        where sww.workout_id = w.id and sl.replaced_at is null
+                        order by sww.week_number desc
+                        limit 1
+                    )
+                ) as sheet_tab_id
             from workout w
             join workout_week ww on ww.workout_id = w.id and ww.week_number = ?
             left join training_session s on s.week_id = ww.id
@@ -214,8 +238,29 @@ class TrainingRepository {
                 performedOn = rs.getObject("performed_on", LocalDate::class.java),
                 setCount = rs.getInt("set_count"),
                 updatedAt = rs.getObject("updated_at", OffsetDateTime::class.java),
+                pulledAt = rs.getObject("pulled_at", OffsetDateTime::class.java),
+                sheetTabId = rs.getLong("sheet_tab_id").takeUnless { rs.wasNull() },
             )
         }
+
+    fun sheetWeekNumbers(programId: UUID): List<Int> = rows(
+        "select unnest(sheet_week_numbers) as week_number from sheet_link where program_id = ? and replaced_at is null order by 1",
+        listOf(uuid(programId)),
+    ) { it.getInt("week_number") }
+
+    fun resolvedWeekNumbers(programId: UUID): List<Int> = rows(
+        """
+        select ww.week_number
+        from workout w
+        join workout_week ww on ww.workout_id = w.id
+        left join training_session s on s.week_id = ww.id and s.status = 'COMPLETED'
+        where w.program_id = ?
+        group by ww.week_number
+        having bool_and(ww.skipped_at is not null or s.id is not null)
+        order by ww.week_number
+        """.trimIndent(),
+        listOf(uuid(programId)),
+    ) { it.getInt("week_number") }
 
     fun prescriptionExecutionType(
         ownerUserId: String,

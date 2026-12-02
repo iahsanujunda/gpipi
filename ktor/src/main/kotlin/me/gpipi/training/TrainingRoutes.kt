@@ -59,6 +59,8 @@ data class WeekWorkoutResponse(
     val performedOn: String?,
     val setCount: Int,
     val updatedAt: String?,
+    val pulledAt: String?,
+    val sheetTabId: Long?,
 )
 
 @Serializable
@@ -68,6 +70,9 @@ data class WeekOverviewResponse(
     val selectedWeekNumber: Int,
     val availableWeekNumbers: List<Int>,
     val workouts: List<WeekWorkoutResponse>,
+    val sheetWeekNumbers: List<Int>,
+    val resolvedWeekNumbers: List<Int>,
+    val authoredWeekNumbers: List<Int>,
 )
 
 @Serializable
@@ -456,8 +461,13 @@ private fun WeekOverviewRecord.toResponse() = WeekOverviewResponse(
             performedOn = it.performedOn?.toString(),
             setCount = it.setCount,
             updatedAt = it.updatedAt?.toString(),
+            pulledAt = it.pulledAt?.toString(),
+            sheetTabId = it.sheetTabId,
         )
     },
+    sheetWeekNumbers = sheetWeekNumbers,
+    resolvedWeekNumbers = resolvedWeekNumbers,
+    authoredWeekNumbers = authoredWeekNumbers,
 )
 
 private fun WorkoutDetailRecord.toResponse() = WorkoutDetailResponse(

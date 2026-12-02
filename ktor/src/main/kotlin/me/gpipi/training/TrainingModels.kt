@@ -44,14 +44,25 @@ data class WeekWorkoutRecord(
     val performedOn: LocalDate?,
     val setCount: Int,
     val updatedAt: OffsetDateTime?,
+    /** When this workout week was last applied from the Sheet; null when authored by hand. */
+    val pulledAt: OffsetDateTime? = null,
+    /** The linked Sheet tab this workout comes from, when there is one. */
+    val sheetTabId: Long? = null,
 )
 
 data class WeekOverviewRecord(
     val program: TrainingProgramRecord,
     val currentWeekNumber: Int?,
     val selectedWeekNumber: Int,
+    /** Authored weeks only; a Sheet week that was never pulled is not authored. */
     val availableWeekNumbers: List<Int>,
     val workouts: List<WeekWorkoutRecord>,
+    /** Week numbers found in the linked Sheet by the latest member-triggered read. */
+    val sheetWeekNumbers: List<Int> = emptyList(),
+    /** Authored weeks whose every workout is completed or skipped. */
+    val resolvedWeekNumbers: List<Int> = emptyList(),
+    /** Weeks with at least one workout; unlike [availableWeekNumbers], never the empty Week 1 projection. */
+    val authoredWeekNumbers: List<Int> = emptyList(),
 )
 
 data class PerformedSetRecord(

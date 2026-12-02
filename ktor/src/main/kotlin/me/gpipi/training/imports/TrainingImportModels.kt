@@ -229,3 +229,14 @@ data class TrainingReviewPrescriptionResponse(
     val executionType: String? = null,
     val rememberAsAlias: Boolean = true,
 )
+
+@Serializable
+data class PullTrainingWeekRequest(val weekNumber: Int, val googleSheetId: Long? = null)
+
+@Serializable
+data class TrainingPullResponse(
+    val importId: String,
+    val weekNumber: Int,
+    val state: String,
+    val detail: String?,
+)

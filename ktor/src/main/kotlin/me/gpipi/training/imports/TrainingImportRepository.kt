@@ -56,6 +56,55 @@ class TrainingImportRepository {
             .map { LinkedTrainingSheet(it[SheetLink.spreadsheetId], it[SheetLink.spreadsheetTitle]) }
             .singleOrNull()
 
+    /**
+     * The program's current Sheet and how its tabs map to workouts. Tabs decided when the program
+     * was created come from `sheet_tab_link`; for programs that predate it, a tab already imported
+     * into a workout counts as mapped to that workout.
+     */
+    fun programSheet(ownerUserId: String, programId: UUID): ProgramSheetMapping? {
+        val link = rows(
+            """
+            select sl.id, sl.spreadsheet_id, p.active
+            from sheet_link sl join program p on p.id = sl.program_id
+            where sl.program_id = ? and p.owner_user_id = ? and sl.replaced_at is null
+            """.trimIndent(),
+            listOf(uuid(programId), text(ownerUserId)),
+        ) { Triple(it.getObject("id", UUID::class.java), it.getString("spreadsheet_id"), it.getBoolean("active")) }
+            .singleOrNull() ?: return null
+        val inferred = rows(
+            """
+            select distinct on (swl.google_sheet_id) swl.google_sheet_id, ww.workout_id
+            from sheet_week_link swl join workout_week ww on ww.id = swl.week_id
+            where swl.sheet_link_id = ?
+            order by swl.google_sheet_id, ww.week_number desc
+            """.trimIndent(),
+            listOf(uuid(link.first)),
+        ) { it.getLong("google_sheet_id") to MappedSheetTab(include = true, workoutId = it.getObject("workout_id", UUID::class.java)) }
+            .toMap()
+        val decided = rows(
+            "select google_sheet_id, decision, workout_id from sheet_tab_link where sheet_link_id = ?",
+            listOf(uuid(link.first)),
+        ) {
+            it.getLong("google_sheet_id") to MappedSheetTab(
+                include = it.getString("decision") == "WORKOUT",
+                workoutId = it.getObject("workout_id", UUID::class.java),
+            )
+        }.toMap()
+        return ProgramSheetMapping(
+            sheetLinkId = link.first,
+            spreadsheetId = link.second,
+            programActive = link.third,
+            tabs = inferred + decided,
+        )
+    }
+
+    fun refreshSheetWeeks(sheetLinkId: UUID, weekNumbers: List<Int>, now: OffsetDateTime) {
+        execute(
+            "update sheet_link set sheet_week_numbers = ?::integer[], sheet_weeks_read_at = ? where id = ?",
+            listOf(text("{${weekNumbers.joinToString(",")}}"), timestamp(now), uuid(sheetLinkId)),
+        )
+    }
+
     fun createImport(
         ownerUserId: String,
         programId: UUID,
@@ -449,6 +498,36 @@ class TrainingImportRepository {
                 listOf(uuid(workoutId), integer(selectedWeek)),
             ) { it.getObject("id", UUID::class.java) }.single()
 
+            // A tab the member included becomes part of the program's Sheet mapping, so later pulls
+            // need no mapping step for it. An earlier exclusion is overridden by this explicit include.
+            execute(
+                """
+                insert into sheet_tab_link (sheet_link_id, google_sheet_id, tab_title, decision, workout_id)
+                values (?, ?, ?, 'WORKOUT', ?)
+                on conflict (sheet_link_id, google_sheet_id) do update
+                    set decision = 'WORKOUT', workout_id = excluded.workout_id, tab_title = excluded.tab_title
+                    where sheet_tab_link.decision = 'EXCLUDE'
+                """.trimIndent(),
+                listOf(uuid(sheetLinkId), long(imported.tab.googleSheetId), text(imported.tab.tabTitle), uuid(workoutId)),
+            )
+
+            // Applying replaces the week with the Sheet's version (phase 5 §4.4). Move every existing
+            // prescription above the positions this draft can use, so reordering never collides with a
+            // row that is about to be archived; rows the draft keeps are moved back below.
+            val positionOffset = rows(
+                """
+                select coalesce(max(pr.position), 0) + 1000 as position_offset
+                from prescription pr join workout_group wg on wg.id = pr.group_id
+                where wg.week_id = ?
+                """.trimIndent(),
+                listOf(uuid(weekId)),
+            ) { it.getInt("position_offset") }.single()
+            execute(
+                "update prescription set position = position + ? where group_id in (select id from workout_group where week_id = ?)",
+                listOf(integer(positionOffset), uuid(weekId)),
+            )
+            val keptPrescriptions = mutableSetOf<UUID>()
+
             execute(
                 "update training_import_week set target_week_id = ? where id = ?",
                 listOf(uuid(weekId), uuid(imported.week.id)),
@@ -532,11 +611,14 @@ class TrainingImportRepository {
                         listOf(uuid(weekId), text(movement.movementAddress)),
                     ) { it.getObject("prescription_id", UUID::class.java) }.singleOrNull()
                     val existingAtPosition = rows(
-                        "select id from prescription where group_id = ? and position = ?",
-                        listOf(uuid(groupId), integer(includedPosition)),
+                        "select id from prescription where group_id = ? and position = ? and archived_at is null",
+                        listOf(uuid(groupId), integer(includedPosition + positionOffset)),
                     ) { it.getObject("id", UUID::class.java) }.singleOrNull()
-                    val prescriptionId = existingLinked ?: existingAtPosition ?: UUID.randomUUID()
-                    if (existingLinked != null || existingAtPosition != null) {
+                    val existingId = listOfNotNull(existingLinked, existingAtPosition)
+                        .firstOrNull { it !in keptPrescriptions }
+                    val prescriptionId = existingId ?: UUID.randomUUID()
+                    keptPrescriptions += prescriptionId
+                    if (existingId != null) {
                         execute(
                             """
                             update prescription set
@@ -592,6 +674,23 @@ class TrainingImportRepository {
                     )
                 }
             }
+
+            // Anything the Sheet dropped, or the member excluded, leaves the week. Archived rows keep
+            // their session snapshots and logged sets; only future training stops showing them.
+            rows(
+                """
+                select pr.id from prescription pr join workout_group wg on wg.id = pr.group_id
+                where wg.week_id = ? and pr.archived_at is null
+                """.trimIndent(),
+                listOf(uuid(weekId)),
+            ) { it.getObject("id", UUID::class.java) }
+                .filterNot(keptPrescriptions::contains)
+                .forEach { stale ->
+                    execute(
+                        "update prescription set archived_at = ? where id = ?",
+                        listOf(timestamp(now), uuid(stale)),
+                    )
+                }
         }
         execute(
             """
@@ -700,6 +799,15 @@ class TrainingImportRepository {
     private fun bool(value: Boolean) = BooleanColumnType() to value
     private fun timestamp(value: OffsetDateTime) = JavaOffsetDateTimeColumnType() to value
 }
+
+data class MappedSheetTab(val include: Boolean, val workoutId: UUID?)
+
+data class ProgramSheetMapping(
+    val sheetLinkId: UUID,
+    val spreadsheetId: String,
+    val programActive: Boolean,
+    val tabs: Map<Long, MappedSheetTab>,
+)
 
 data class ResolvedTabMapping(
     val tabId: UUID,

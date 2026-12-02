@@ -14,6 +14,7 @@ const mockUpdateSession = vi.fn()
 const mockLifecycle = vi.fn()
 const mockPrograms = vi.fn()
 const mockActivate = vi.fn()
+const mockPull = vi.fn()
 
 vi.mock('@/training/queries', () => ({
   useTrainingOverview: (week) => mockUseTrainingOverview(week),
@@ -25,6 +26,7 @@ vi.mock('@/training/queries', () => ({
   useTrainingWriteStatus: () => ({ data: { state: 'NOT_WRITTEN' }, isPending: false }),
   useTrainingPrograms: () => mockPrograms(),
   useActivateTrainingProgram: () => mockActivate(),
+  usePullTrainingWeek: () => mockPull(),
 }))
 
 function mutation(overrides = {}) {
@@ -79,6 +81,7 @@ describe('training iteration 1 pages', () => {
     mockDeleteSet.mockReturnValue(mutation())
     mockUpdateSession.mockReturnValue(mutation())
     mockActivate.mockReturnValue(mutation())
+    mockPull.mockReturnValue(mutation())
     mockPrograms.mockReturnValue({ data: [], isPending: false, isError: false })
   })
 
@@ -176,6 +179,99 @@ describe('training iteration 1 pages', () => {
 
     expect(activate.mutateAsync).toHaveBeenCalledWith('program-0')
     expect(await screen.findByText('Training home')).toBeInTheDocument()
+  })
+
+  it('shows Sheet weeks in the week strip and pulls an unpulled week into review', async () => {
+    const user = userEvent.setup()
+    const pull = mutation()
+    pull.mutateAsync.mockResolvedValue({ importId: 'import-7', weekNumber: 3, state: 'REVIEW', detail: null })
+    mockPull.mockReturnValue(pull)
+    mockUseTrainingOverview.mockReturnValue({
+      data: {
+        program,
+        currentWeekNumber: null,
+        selectedWeekNumber: 3,
+        availableWeekNumbers: [1, 2],
+        authoredWeekNumbers: [1, 2],
+        resolvedWeekNumbers: [1, 2],
+        sheetWeekNumbers: [1, 2, 3, 4],
+        workouts: [],
+      },
+      isPending: false,
+      isError: false,
+    })
+
+    renderWithProviders(
+      <Routes>
+        <Route path="training/weeks/:weekNumber" element={<TrainingPage />} />
+        <Route path="training/program/import/:importId" element={<p>Import review</p>} />
+      </Routes>,
+      { route: '/training/weeks/3' },
+    )
+
+    const strip = screen.getByRole('navigation', { name: 'Weeks' })
+    expect(within(strip).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Week 1, Done',
+      'Week 2, Done',
+      'Week 3, In Sheet',
+      'Week 4, In Sheet',
+    ])
+    expect(within(strip).getByRole('button', { name: 'Week 3, In Sheet' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('heading', { name: 'Week 3 isn’t in the app yet' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Add your own workout' })).toHaveAttribute('href', '/training/weeks/3/workouts/new')
+
+    await user.click(screen.getByRole('button', { name: 'Pull Week 3 from Sheet' }))
+
+    expect(pull.mutateAsync).toHaveBeenCalledWith({ programId: 'program-1', weekNumber: 3, googleSheetId: null })
+    expect(await screen.findByText('Import review')).toBeInTheDocument()
+  })
+
+  it('pulls the latest version of one not-started workout from its Sheet tab', async () => {
+    const user = userEvent.setup()
+    const pull = mutation()
+    pull.mutateAsync.mockResolvedValue({ importId: 'import-8', weekNumber: 2, state: 'REVIEW', detail: null })
+    mockPull.mockReturnValue(pull)
+    mockUseTrainingOverview.mockReturnValue({
+      data: {
+        program,
+        currentWeekNumber: 2,
+        selectedWeekNumber: 2,
+        availableWeekNumbers: [1, 2],
+        authoredWeekNumbers: [1, 2],
+        resolvedWeekNumbers: [1],
+        sheetWeekNumbers: [1, 2],
+        workouts: [{
+          ...workout,
+          weekId: 'week-2-b',
+          workoutId: 'workout-b',
+          workoutName: 'Full Body 2',
+          status: 'NOT_STARTED',
+          sessionId: null,
+          performedOn: null,
+          setCount: 0,
+          pulledAt: new Date().toISOString(),
+          sheetTabId: 202,
+        }],
+      },
+      isPending: false,
+      isError: false,
+    })
+
+    renderWithProviders(
+      <Routes>
+        <Route path="training/weeks/:weekNumber" element={<TrainingPage />} />
+        <Route path="training/program/import/:importId" element={<p>Import review</p>} />
+      </Routes>,
+      { route: '/training/weeks/2' },
+    )
+
+    expect(screen.getByRole('button', { name: 'Week 2, Current' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByText('Pulled from the Sheet today')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Add workout' })).toHaveAttribute('href', '/training/weeks/2/workouts/new')
+    await user.click(screen.getByRole('button', { name: 'Pull latest' }))
+
+    expect(pull.mutateAsync).toHaveBeenCalledWith({ programId: 'program-1', weekNumber: 2, googleSheetId: 202 })
+    expect(await screen.findByText('Import review')).toBeInTheDocument()
   })
 
   it('offers manual or Sheet authoring only from the current week', async () => {

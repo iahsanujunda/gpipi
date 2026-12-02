@@ -115,3 +115,62 @@ test('returning from Google consent reopens the New program sheet', async ({ pag
   await expect(page).toHaveURL(/\/training$/)
   await expect(page.getByRole('heading', { name: 'No Active Program' })).toBeVisible()
 })
+
+test('the week strip pulls an unpulled Sheet week and hands an undecided tab to mapping', async ({ page }) => {
+  const programId = '60000000-0000-0000-0000-000000000300'
+  const importId = '70000000-0000-0000-0000-000000000003'
+  let pullRequest = null
+
+  await page.route(/\/api\/training(?:\?week=\d+)?$/, (route) => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({
+      program: { id: programId, name: 'Running Strength M3', note: null, startsOn: null, active: true },
+      currentWeekNumber: null,
+      selectedWeekNumber: 3,
+      availableWeekNumbers: [1, 2],
+      authoredWeekNumbers: [1, 2],
+      resolvedWeekNumbers: [1, 2],
+      sheetWeekNumbers: [1, 2, 3, 4, 5, 6, 7, 8],
+      workouts: [],
+    }),
+  }))
+  await page.route(`**/api/training/programs/${programId}/pulls`, async (route) => {
+    pullRequest = await route.request().postDataJSON()
+    return route.fulfill({
+      status: 201,
+      contentType: 'application/json',
+      body: JSON.stringify({ importId, weekNumber: 3, state: 'NEEDS_MAPPING', detail: 'Confirm Mobility for Week 3.' }),
+    })
+  })
+  await page.route(`**/api/training/imports/${importId}`, (route) => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({
+      id: importId,
+      programId,
+      programName: 'Running Strength M3',
+      spreadsheetTitle: 'Running Strength M3',
+      selectedWeekNumber: 3,
+      state: 'NEEDS_MAPPING',
+      errorDetail: null,
+      tabs: [],
+    }),
+  }))
+  await page.route('**/api/training/google/status', (route) => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ configured: true, connected: true, requiresReconnect: false, connectedAt: '2026-12-02T00:00:00Z', missingConfiguration: [] }),
+  }))
+
+  await page.goto('/training')
+
+  const strip = page.getByRole('navigation', { name: 'Weeks' })
+  await expect(strip.getByRole('button', { name: 'Week 3, In Sheet' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('heading', { name: 'Week 3 isn’t in the app yet' })).toBeVisible()
+  await expectNoHorizontalOverflow(page)
+
+  await page.getByRole('button', { name: 'Pull Week 3 from Sheet' }).click()
+
+  await expect(page).toHaveURL(new RegExp(`/training/program/import/${importId}$`))
+  await expect(page.getByText('Confirm Mobility for Week 3.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Load Week 3 details' })).toBeVisible()
+  expect(pullRequest).toEqual({ weekNumber: 3, googleSheetId: null })
+})

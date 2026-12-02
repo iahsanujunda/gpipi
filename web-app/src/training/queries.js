@@ -338,3 +338,11 @@ export function useCreateProgramFromSheet() {
     body: request,
   }))
 }
+
+// The response only names the new import; the import page loads the full record itself.
+export function usePullTrainingWeek() {
+  return useTrainingMutation(({ programId, weekNumber, googleSheetId = null }) => apiFetch(
+    `/api/training/programs/${programId}/pulls`,
+    { method: 'POST', body: { weekNumber, googleSheetId } },
+  ))
+}

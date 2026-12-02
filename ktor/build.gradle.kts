@@ -48,7 +48,7 @@ dependencies {
     implementation("org.jetbrains.exposed:exposed-jdbc:1.3.1")
     implementation("org.jetbrains.exposed:exposed-java-time:1.3.1")
     implementation("org.jetbrains.exposed:exposed-json:1.3.1")
-    implementation("de.quati.pgen:jdbc:0.49.0")
+    implementation("de.quati.pgen:jdbc:0.52.1")
     implementation("de.quati:kotlin-util:2.0.0")   // generated code needs this
     implementation("org.flywaydb:flyway-core:12.10.0")
     implementation("org.flywaydb:flyway-database-postgresql:12.10.0")

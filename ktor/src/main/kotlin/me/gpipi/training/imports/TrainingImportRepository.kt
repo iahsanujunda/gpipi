@@ -376,6 +376,74 @@ class TrainingImportRepository {
         listOf(text(ownerUserId), text(sourceText), text(sourceText), text(sourceText)),
     ) { it.getObject("id", UUID::class.java) }.singleOrNull()
 
+    /** Active prescriptions of one workout week, with the Sheet row each was applied from (if any). */
+    fun currentWeekPrescriptions(workoutId: UUID, weekNumber: Int): List<CurrentWeekPrescription> = rows(
+        """
+        select pr.id, spl.movement_address, spl.movement_text, pr.exercise_id, e.name, pr.execution_type,
+               pr.sets, pr.reps, pr.load, pr.rir, pr.tempo, pr.rest, pr.note
+        from workout_week ww
+        join workout_group wg on wg.week_id = ww.id
+        join prescription pr on pr.group_id = wg.id and pr.archived_at is null
+        join exercise e on e.id = pr.exercise_id
+        left join sheet_prescription_link spl on spl.prescription_id = pr.id and spl.sheet_week_id = ww.id
+        where ww.workout_id = ? and ww.week_number = ?
+        order by wg.position, pr.position
+        """.trimIndent(),
+        listOf(uuid(workoutId), integer(weekNumber)),
+    ) { rs ->
+        CurrentWeekPrescription(
+            prescriptionId = rs.getObject("id", UUID::class.java),
+            movementAddress = rs.getString("movement_address"),
+            movementText = rs.getString("movement_text"),
+            exerciseId = rs.getObject("exercise_id", UUID::class.java),
+            exerciseName = rs.getString("name"),
+            executionType = rs.getString("execution_type"),
+            fields = listOf("sets", "reps", "load", "rir", "tempo", "rest", "note").associateWith { rs.getString(it) },
+        )
+    }
+
+    /** An owned exercise's name and the execution type of its latest prescription, preferring active ones. */
+    fun exerciseWithLatestType(ownerUserId: String, exerciseId: UUID): Pair<String, String?>? = rows(
+        """
+        select e.name, (
+            select pr.execution_type
+            from prescription pr
+            join workout_group wg on wg.id = pr.group_id
+            join workout_week ww on ww.id = wg.week_id
+            join workout w on w.id = ww.workout_id
+            join program p on p.id = w.program_id
+            where pr.exercise_id = e.id
+            order by (pr.archived_at is null) desc, p.created_at desc, ww.week_number desc
+            limit 1
+        ) as latest_type
+        from exercise e
+        where e.id = ? and e.owner_user_id = ?
+        """.trimIndent(),
+        listOf(uuid(exerciseId), text(ownerUserId)),
+    ) { it.getString("name") to it.getString("latest_type") }.singleOrNull()
+
+    /**
+     * A Sheet row the member confirmed at an earlier Apply, still carrying the same movement text,
+     * keeps that identity: it arrives decided as the same exercise and execution type.
+     */
+    fun preAcceptConfirmedRows(importWeekId: UUID, workoutId: UUID, weekNumber: Int, draft: TrainingPrescriptionExtraction) {
+        val current = currentWeekPrescriptions(workoutId, weekNumber)
+        draft.groups.flatMap(ExtractedTrainingGroup::prescriptions).forEach { movement ->
+            val confirmed = current.confirmedRow(movement) ?: return@forEach
+            execute(
+                """
+                update training_import_exercise_match
+                set decision = 'MATCH', exercise_id = ?, execution_type = ?
+                where import_week_id = ? and source_movement_key = ? and decision is null
+                """.trimIndent(),
+                listOf(
+                    uuid(confirmed.exerciseId), text(confirmed.executionType),
+                    uuid(importWeekId), text(movement.movementAddress),
+                ),
+            )
+        }
+    }
+
     fun proposeExactMatches(ownerUserId: String, importWeekId: UUID, draft: TrainingPrescriptionExtraction) {
         draft.groups.flatMap(ExtractedTrainingGroup::prescriptions).forEach { movement ->
             val exerciseId = exactExerciseMatch(ownerUserId, movement.movement)
@@ -410,7 +478,7 @@ class TrainingImportRepository {
                 where import_week_id = ? and source_movement_key = ?
                 """.trimIndent(),
                 listOf(
-                    text(movement.movement), text(movement.decision),
+                    text(movement.movement), nullableText(movement.decision),
                     nullableUuid(movement.exerciseId?.let(UUID::fromString)), nullableText(movement.newExerciseName),
                     nullableText(movement.executionType), bool(movement.rememberAsAlias),
                     uuid(importWeekId), text(movement.movementAddress),
@@ -801,6 +869,23 @@ class TrainingImportRepository {
 }
 
 data class MappedSheetTab(val include: Boolean, val workoutId: UUID?)
+
+data class CurrentWeekPrescription(
+    val prescriptionId: UUID,
+    val movementAddress: String?,
+    val movementText: String?,
+    val exerciseId: UUID,
+    val exerciseName: String,
+    val executionType: String,
+    val fields: Map<String, String?>,
+)
+
+private fun sameMovementText(left: String?, right: String?) =
+    left != null && right != null && left.trim().equals(right.trim(), ignoreCase = true)
+
+/** The prescription applied from this movement's Sheet row, if that row still names the same movement. */
+fun List<CurrentWeekPrescription>.confirmedRow(movement: ExtractedTrainingPrescription): CurrentWeekPrescription? =
+    firstOrNull { it.movementAddress == movement.movementAddress && sameMovementText(it.movementText, movement.movement) }
 
 data class ProgramSheetMapping(
     val sheetLinkId: UUID,

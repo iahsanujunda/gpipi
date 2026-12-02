@@ -89,6 +89,57 @@ class TrainingPullServiceTest : PersistenceTest() {
     }
 
     @Test
+    fun `a re-pull arrives with confirmed rows decided and shows only what changed`() = runBlocking<Unit> {
+        val programId = createProgramFromSheet()
+        sheets.workoutTab = workoutTab(movements = listOf(RDL to "3", PALLOF to "3"))
+        drafts += draft(RDL to "3", PALLOF to "3")
+        reviewAndApply(ok(imports.get(owner, UUID.fromString(ok(imports.pull(owner, programId, PullTrainingWeekRequest(5))).importId))))
+
+        // Same RDL row with more sets; Pallof's row now names Hip thrust; Pallof moves down a row.
+        sheets.workoutTab = workoutTab(movements = listOf(RDL to "4", HIP_THRUST to "3", PALLOF to "3"))
+        drafts += draft(RDL to "4", HIP_THRUST to "3", PALLOF to "3")
+        val importId = UUID.fromString(ok(imports.pull(owner, programId, PullTrainingWeekRequest(5))).importId)
+        val review = ok(imports.get(owner, importId)).tabs.single { it.decision == "WORKOUT" }
+
+        assertEquals(true, review.previouslyPulled)
+        assertEquals(listOf(PALLOF), review.removed.map { it.exerciseName })
+        val (rdl, hip, pallof) = review.groups.single().prescriptions
+        assertEquals("MATCH|REPS|SAME_ROW|CHANGED", "${rdl.decision}|${rdl.executionType}|${rdl.known?.source}|${rdl.change}")
+        assertEquals(listOf(FieldChangeResponse("sets", "3", "4")), rdl.changedFields)
+        assertEquals("null|null|NEW", "${hip.decision}|${hip.known}|${hip.change}")
+        assertEquals("null|NAME|REPS|NEW", "${pallof.decision}|${pallof.known?.source}|${pallof.known?.executionType}|${pallof.change}")
+
+        // Undecided movements save as undecided; Apply still refuses them.
+        val partial = SaveTrainingReviewRequest(
+            listOf(
+                ReviewedWorkoutDraft(
+                    importWeekId = checkNotNull(review.importWeekId),
+                    groups = review.groups.map { group ->
+                        ReviewedTrainingGroup(
+                            label = group.label,
+                            labelAddress = group.labelAddress,
+                            kind = group.kind,
+                            prescriptions = group.prescriptions.map { movement ->
+                                ReviewedTrainingPrescription(
+                                    movement = movement.movement,
+                                    movementAddress = movement.movementAddress,
+                                    sets = movement.sets,
+                                    sourceCells = movement.sourceCells,
+                                    decision = movement.decision,
+                                    exerciseId = movement.exerciseId,
+                                    executionType = movement.executionType,
+                                )
+                            },
+                        )
+                    },
+                ),
+            ),
+        )
+        ok(imports.saveReview(owner, importId, partial))
+        assertEquals("Review every movement in Full Body 1.", invalid(imports.apply(owner, importId)))
+    }
+
+    @Test
     fun `an undecided workout tab stops the pull for the member, while a scoped pull ignores it`() = runBlocking {
         val programId = createProgramFromSheet()
         sheets.extraTabs = listOf(workoutTab(id = 103, title = "Mobility", movements = listOf(PALLOF to "2")))
@@ -265,6 +316,7 @@ class TrainingPullServiceTest : PersistenceTest() {
         const val SPREADSHEET = "spreadsheet-running-strength-m3"
         const val RDL = "DB romanian deadlift"
         const val PALLOF = "Pallof press"
+        const val HIP_THRUST = "Hip thrust"
 
         fun workoutTab(id: Long = 101, title: String = "Full Body 1", movements: List<Pair<String, String>>) = SheetTabGrid(
             sheetId = id,

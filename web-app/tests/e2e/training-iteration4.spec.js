@@ -174,3 +174,89 @@ test('the week strip pulls an unpulled Sheet week and hands an undecided tab to 
   await expect(page.getByRole('button', { name: 'Load Week 3 details' })).toBeVisible()
   expect(pullRequest).toEqual({ weekNumber: 3, googleSheetId: null })
 })
+
+test('a re-pull shows only what changed, accepts known matches in one tap, and applies', async ({ page }) => {
+  const importId = '70000000-0000-0000-0000-000000000005'
+  const known = (id, name, source) => ({ exerciseId: id, exerciseName: name, executionType: 'REPS', source })
+  const movement = (address, name, extra) => ({
+    movement: name, movementAddress: address, executionTypeProposal: 'REPS', sets: '3', reps: '10',
+    sourceCells: { movement: address }, decision: null, exerciseId: null, newExerciseName: null,
+    executionType: null, rememberAsAlias: true, known: null, change: 'NEW', changedFields: [], ...extra,
+  })
+  let lastReview = null
+  let applied = false
+
+  await page.route(`**/api/training/imports/${importId}`, (route) => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({
+      id: importId,
+      programId: '60000000-0000-0000-0000-000000000300',
+      programName: 'Running Strength M3',
+      spreadsheetTitle: 'Running Strength M3',
+      selectedWeekNumber: 2,
+      state: 'REVIEW',
+      errorDetail: null,
+      tabs: [{
+        importWeekId: '71000000-0000-0000-0000-000000000005',
+        googleSheetId: 101,
+        tabTitle: 'Full Body 2',
+        decision: 'WORKOUT',
+        previouslyPulled: true,
+        removed: [{ exerciseName: 'Dead bug', sets: '3', reps: '8' }],
+        groups: [{
+          label: 'STRAIGHT SET', labelAddress: 'A73', kind: 'STRAIGHT_SET',
+          prescriptions: [
+            movement('A74', 'DB Romanian deadlift', {
+              load: '7-8 kg', decision: 'MATCH', exerciseId: 'e-rdl', executionType: 'REPS',
+              known: known('e-rdl', 'DB Romanian deadlift', 'SAME_ROW'), change: 'CHANGED',
+              changedFields: [{ field: 'load', before: '6-7 kg', after: '7-8 kg' }],
+            }),
+            movement('A75', 'Pallof press', { exerciseId: 'e-pallof', known: known('e-pallof', 'Pallof press', 'NAME') }),
+            movement('A76', 'Banded pull apart', { sets: '3', reps: '15', rir: '2' }),
+          ],
+        }],
+      }],
+    }),
+  }))
+  await page.route('**/api/training/exercises', (route) => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify([
+      { id: 'e-rdl', name: 'DB Romanian deadlift', demoUrl: null, aliases: [], inActiveProgram: true },
+      { id: 'e-pallof', name: 'Pallof press', demoUrl: null, aliases: [], inActiveProgram: true },
+    ]),
+  }))
+  await page.route('**/api/training/google/status', (route) => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ configured: true, connected: true, requiresReconnect: false, connectedAt: '2026-12-02T00:00:00Z', missingConfiguration: [] }),
+  }))
+  await page.route(`**/api/training/imports/${importId}/review`, async (route) => {
+    lastReview = await route.request().postDataJSON()
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({}) })
+  })
+  await page.route(`**/api/training/imports/${importId}/apply`, (route) => {
+    applied = true
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ weekNumber: 2 }) })
+  })
+
+  await page.goto(`/training/program/import/${importId}`)
+
+  const changes = page.getByRole('region', { name: 'Changes from the Sheet' })
+  await expect(changes.getByRole('heading', { name: '4 changes from the Sheet' })).toBeVisible()
+  await expect(changes.getByText('7-8 kg')).toBeVisible()
+  await expect(changes.getByText('Dead bug')).toBeVisible()
+  await expectNoHorizontalOverflow(page)
+
+  await page.getByRole('button', { name: 'Accept all' }).click()
+  const pullApart = page.getByRole('article', { name: 'Banded pull apart' })
+  await pullApart.getByRole('button', { name: 'New exercise' }).click()
+  await pullApart.getByRole('button', { name: 'Reps · suggested' }).click()
+  await page.getByRole('button', { name: 'Apply Week 2', exact: true }).click()
+
+  await expect(page).toHaveURL(/\/training\/weeks\/2$/)
+  expect(applied).toBe(true)
+  expect(lastReview.workouts[0].groups[0].prescriptions.map((item) => [item.movement, item.decision, item.executionType])).toEqual([
+    ['DB Romanian deadlift', 'MATCH', 'REPS'],
+    ['Pallof press', 'MATCH', 'REPS'],
+    ['Banded pull apart', 'CREATE', 'REPS'],
+  ])
+})

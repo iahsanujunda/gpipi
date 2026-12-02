@@ -342,6 +342,9 @@ class TrainingImportService(
                     )
                     repository.initializeMatches(week.id, result.draft)
                     repository.proposeExactMatches(ownerUserId, week.id, result.draft)
+                    tab.targetWorkoutId?.let { workoutId ->
+                        repository.preAcceptConfirmedRows(week.id, workoutId, selectedWeek, result.draft)
+                    }
                 }
             }
             dbQuery(db) { repository.transition(importId, "REVIEW", null, now()) }
@@ -387,6 +390,8 @@ class TrainingImportService(
                 }
             }
             reviewedMovements.forEach { movement ->
+                // An undecided movement is saved as undecided; Apply refuses it until it is resolved.
+                if (movement.decision == null) return@forEach
                 if (movement.decision !in setOf("MATCH", "CREATE", "EXCLUDE")) {
                     return TrainingImportResult.Invalid("Resolve every movement as match, create, or exclude.")
                 }
@@ -509,6 +514,13 @@ class TrainingImportService(
                     val draft = week?.extractedDraft?.let {
                         json.decodeFromString(TrainingPrescriptionExtraction.serializer(), it)
                     }
+                    val current = if (draft != null && tab.targetWorkoutId != null && header.selectedWeekNumber != null) {
+                        dbQuery(db) { repository.currentWeekPrescriptions(tab.targetWorkoutId, header.selectedWeekNumber) }
+                    } else {
+                        emptyList()
+                    }
+                    val draftMovements = draft?.groups?.flatMap { it.prescriptions }.orEmpty()
+                    val keptIds = draftMovements.mapNotNull { current.confirmedRow(it)?.prescriptionId }.toSet()
                     TrainingImportTabResponse(
                         importWeekId = week?.id?.toString(),
                         googleSheetId = tab.googleSheetId,
@@ -520,6 +532,10 @@ class TrainingImportService(
                         endRow = week?.endRow,
                         executionBoundaryColumn = week?.executionBoundaryColumn,
                         extractionModel = week?.extractionModel,
+                        previouslyPulled = current.any { it.movementAddress != null },
+                        removed = current.filterNot { it.prescriptionId in keptIds }.map {
+                            RemovedMovementResponse(it.exerciseName, it.fields["sets"], it.fields["reps"])
+                        },
                         groups = draft?.groups?.map { group ->
                             TrainingReviewGroupResponse(
                                 label = group.label,
@@ -527,6 +543,8 @@ class TrainingImportService(
                                 kind = group.kind,
                                 prescriptions = group.prescriptions.map { movement ->
                                     val decision = decisions[movement.movementAddress]
+                                    val confirmed = current.confirmedRow(movement)
+                                    val changes = confirmed?.let { fieldChanges(it, movement) }.orEmpty()
                                     TrainingReviewPrescriptionResponse(
                                         movement = movement.movement,
                                         movementAddress = movement.movementAddress,
@@ -545,6 +563,13 @@ class TrainingImportService(
                                         newExerciseName = decision?.newExerciseName,
                                         executionType = decision?.executionType,
                                         rememberAsAlias = decision?.rememberAsAlias ?: true,
+                                        known = knownMovement(ownerUserId, confirmed, movement),
+                                        change = when {
+                                            confirmed == null -> "NEW"
+                                            changes.isEmpty() -> "UNCHANGED"
+                                            else -> "CHANGED"
+                                        },
+                                        changedFields = changes,
                                     )
                                 },
                             )
@@ -553,6 +578,33 @@ class TrainingImportService(
                 },
             ),
         )
+    }
+
+    private suspend fun knownMovement(
+        ownerUserId: String,
+        confirmed: CurrentWeekPrescription?,
+        movement: ExtractedTrainingPrescription,
+    ): KnownMovementResponse? {
+        if (confirmed != null) {
+            return KnownMovementResponse(confirmed.exerciseId.toString(), confirmed.exerciseName, confirmed.executionType, "SAME_ROW")
+        }
+        return dbQuery(db) {
+            val exerciseId = repository.exactExerciseMatch(ownerUserId, movement.movement) ?: return@dbQuery null
+            val (name, type) = repository.exerciseWithLatestType(ownerUserId, exerciseId) ?: return@dbQuery null
+            type?.let { KnownMovementResponse(exerciseId.toString(), name, it, "NAME") }
+        }
+    }
+
+    private fun fieldChanges(current: CurrentWeekPrescription, movement: ExtractedTrainingPrescription): List<FieldChangeResponse> {
+        fun clean(value: String?) = value?.trim()?.takeIf(String::isNotEmpty)
+        val incoming = mapOf(
+            "sets" to movement.sets, "reps" to movement.reps, "load" to movement.load, "rir" to movement.rir,
+            "tempo" to movement.tempo, "rest" to movement.rest, "note" to movement.note,
+        )
+        return incoming.mapNotNull { (field, after) ->
+            val before = clean(current.fields[field])
+            if (before == clean(after)) null else FieldChangeResponse(field, before, clean(after))
+        }
     }
 
     private fun now(): OffsetDateTime = OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC)

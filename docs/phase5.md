@@ -1622,6 +1622,7 @@ Adding a tab to a program's mapping after creation (for example, a workout the t
 
 ### 4.5 A lighter review
 
+- **Rows already confirmed arrive decided.** A Sheet row that an earlier Apply linked to a prescription in the same workout week, still naming the same movement (trimmed, case-insensitive), arrives decided as that prescription's exercise and execution type. The member's decision was made at that earlier Apply; if the trainer puts a different movement on the row, it needs a decision again.
 - **Accept all known matches.** One explicit action confirms every movement whose Sheet spelling equals an existing exercise name or confirmed alias (trimmed, case-insensitive). Fuzzy candidates are never included. Each accepted movement records a `MATCH` decision exactly as if confirmed one by one. Its execution type is taken from that exercise's most recently confirmed prescription; a movement without one stays in **Needs a decision**.
 - **Remaining movements** offer the suggested exercise, **New exercise**, and **Search** (the picker in [4.7](#47-exercise-picker)) as chips, and the three execution types as chips. A highlighted proposal is not a decision until the member taps it. The rule that an LLM proposal is never accepted as a default is unchanged.
 - **Prescription fields** show as a read-only summary line; tapping the movement opens the existing editable fields.
@@ -1695,6 +1696,7 @@ Still open:
 - [ ] Re-pulling shows only differing movements; with no differences it reports a match and changes nothing
 - [ ] A pull never changes a started session's snapshot or logged sets
 - [ ] A tab missing from the mapping is shown undecided in a pull and can be included or excluded there
+- [ ] A re-pulled row still naming the movement it was confirmed as arrives decided with that exercise and type; a row naming a different movement needs a decision again
 - [ ] **Accept all known matches** confirms only exact name or confirmed-alias matches, records ordinary `MATCH` decisions, and takes execution types from the exercise's latest confirmed prescription
 - [ ] No proposal, including an LLM execution-type proposal, becomes a decision without a member action
 - [ ] Review decisions save as made, and one **Apply Week N** shows the remaining decision count

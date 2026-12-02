@@ -479,6 +479,8 @@ class TrainingWriteService(
         }
         val cells = dbQuery(db) { repository.cells(attemptId) }
         val cellsBySource = cells.groupBy(WriteCellRecord::performedExerciseId)
+        val headedSets = snapshot?.let { selectedCandidate(attempt, it) }
+            ?.let { ExecutionLayout.from(it.executionLayout).headedSets }
         return TrainingWriteResult.Ok(
             TrainingWriteResponse(
                 id = attempt.id.toString(),
@@ -528,6 +530,7 @@ class TrainingWriteService(
                                 current = cell.observedDisplay ?: displayValue(cell.observedValue),
                                 proposed = displayValue(cell.proposedValue),
                                 action = cell.action,
+                                afterLabelledColumns = headedSets != null && cell.setNumber > headedSets,
                             )
                         },
                     )

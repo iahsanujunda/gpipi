@@ -1668,10 +1668,10 @@ Decided:
 
 - **Add workout stays on every program**, so the member can add workouts of their own alongside the Sheet's.
 - **A pull replaces everything the Sheet owns** in its scope, with no keep-local or conflict choices. Started workouts are protected by their frozen snapshot, so they show no "Sheet changed" notice.
+- **Finish & preview Sheet write is the primary button** in the Finish sheet of a Sheet-linked program; **Finish only** is secondary. Already completed workouts keep **Write to Google Sheet**.
 
 Still open:
 
-- **Finish shortcut.** Should **Finish & preview Sheet write** be the default button, or stay one tap behind Finish?
 - **Browsing a past program.** The program list only offers Make active. Opening a past program read-only is out of scope for now.
 
 ### Definition of Done

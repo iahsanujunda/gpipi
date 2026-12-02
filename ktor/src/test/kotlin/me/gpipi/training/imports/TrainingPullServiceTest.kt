@@ -18,6 +18,7 @@ import me.gpipi.training.TrainingReadResult
 import me.gpipi.training.TrainingRepository
 import me.gpipi.training.TrainingService
 import me.gpipi.training.WeekOverviewRecord
+import me.gpipi.training.WorkoutSheetRecord
 import me.gpipi.training.google.GoogleConnectionService
 import me.gpipi.training.google.GoogleTokenResponse
 import me.gpipi.training.google.SheetCell
@@ -86,6 +87,10 @@ class TrainingPullServiceTest : PersistenceTest() {
         val week = found(training.overview(owner, 5)).workouts.single()
         assertEquals("2026-12-02T03:00Z", week.pulledAt.toString())
         assertEquals(101L, week.sheetTabId)
+        val detail = (training.workoutDetail(owner, 5, week.workoutId) as TrainingReadResult.Found).value
+        assertEquals(WorkoutSheetRecord("Running Strength M3", "Full Body 1", sheetWeekImported = true), detail.sheet)
+        // Reps and Time headers both count as labelled set columns, as they do for the writer.
+        assertEquals(listOf(2), detail.groups.flatMap { it.exercises }.map { it.sheetSetSlots })
     }
 
     @Test
@@ -329,6 +334,7 @@ class TrainingPullServiceTest : PersistenceTest() {
                 SheetCell(73, 1, "A73", "STRAIGHT SET"),
                 SheetCell(72, 11, "K72", "Eksekusi Week 5"),
                 SheetCell(73, 11, "K73", "Reps"),
+                SheetCell(73, 14, "N73", "Time"),
             ) + movements.flatMapIndexed { index, (name, sets) ->
                 val row = 74 + index
                 listOf(SheetCell(row, 1, "A$row", name), SheetCell(row, 3, "C$row", sets))

@@ -396,6 +396,108 @@ describe('training iteration 1 pages', () => {
     })
   })
 
+  function sheetWorkout({ sets, status = 'IN_PROGRESS' }) {
+    return {
+      data: {
+        program,
+        currentWeekNumber: 2,
+        weekId: 'week-2-a',
+        weekNumber: 2,
+        skipped: false,
+        workoutId: 'workout-a',
+        workoutName: 'Full Body 1',
+        workoutNote: null,
+        session: {
+          id: 'session-a',
+          performedOn: '2026-12-02',
+          status,
+          note: null,
+          updatedAt: '2026-12-02T03:00:00Z',
+          completedAt: null,
+        },
+        sheet: { spreadsheetTitle: 'Running Strength M2', tabTitle: 'Full Body 1', sheetWeekImported: true },
+        groups: [{
+          position: 1,
+          label: 'A',
+          kind: 'STRAIGHT_SET',
+          exercises: [{
+            ...exercise,
+            sheetSetSlots: 3,
+            sets: sets.map((setNumber) => ({
+              id: `set-${setNumber}`, setNumber, reps: 10, durationSeconds: null, load: '45', rir: 2, note: null,
+            })),
+          }],
+        }],
+      },
+      isPending: false,
+      isError: false,
+    }
+  }
+
+  it('notes where a set past the Sheet’s labelled columns will go, and warns when one will not fit', () => {
+    mockUseWorkoutDetail.mockReturnValue(sheetWorkout({ sets: [1, 2, 3] }))
+    const { unmount } = renderWithProviders(
+      <Routes><Route path="training/weeks/:weekNumber/workouts/:workoutId" element={<WorkoutPage />} /></Routes>,
+      { route: '/training/weeks/2/workouts/workout-a' },
+    )
+
+    expect(screen.getByRole('button', { name: 'Log Set 4' })).toBeInTheDocument()
+    expect(screen.getByText('Goes into the unlabelled columns after Set 3 in the Sheet, as you would type it by hand.')).toBeInTheDocument()
+    unmount()
+
+    mockUseWorkoutDetail.mockReturnValue(sheetWorkout({ sets: [1, 2, 3, 4] }))
+    renderWithProviders(
+      <Routes><Route path="training/weeks/:weekNumber/workouts/:workoutId" element={<WorkoutPage />} /></Routes>,
+      { route: '/training/weeks/2/workouts/workout-a' },
+    )
+
+    expect(screen.getByText('Set 5 won’t fit the Sheet. Logging is fine, but the Sheet write will be blocked.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Log Set 5' })).toBeInTheDocument()
+  })
+
+  it('finishes a Sheet-linked workout straight into the Sheet write preview', async () => {
+    const user = userEvent.setup()
+    const finish = mutation()
+    mockLifecycle.mockImplementation((action) => (action === 'finish' ? finish : mutation()))
+    mockUseWorkoutDetail.mockReturnValue(sheetWorkout({ sets: [1, 2] }))
+
+    renderWithProviders(
+      <Routes>
+        <Route path="training/weeks/:weekNumber/workouts/:workoutId" element={<WorkoutPage />} />
+        <Route path="training/weeks/:weekNumber/workouts/:workoutId/write" element={<p>Sheet write</p>} />
+      </Routes>,
+      { route: '/training/weeks/2/workouts/workout-a' },
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Finish workout' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Finish workout' })
+    expect(within(sheet).getByText('1 movement · 2 sets logged')).toBeInTheDocument()
+    expect(within(sheet).getByText('Full Body 1 tab · Sheet Week 2 · from import')).toBeInTheDocument()
+    await user.click(within(sheet).getByRole('button', { name: 'Finish & preview Sheet write' }))
+
+    expect(finish.mutateAsync).toHaveBeenCalledWith('week-2-a')
+    expect(await screen.findByText('Sheet write')).toBeInTheDocument()
+  })
+
+  it('finishes a workout without a linked Sheet directly', async () => {
+    const user = userEvent.setup()
+    const finish = mutation()
+    mockLifecycle.mockImplementation((action) => (action === 'finish' ? finish : mutation()))
+    const unlinked = sheetWorkout({ sets: [1] })
+    delete unlinked.data.sheet
+    mockUseWorkoutDetail.mockReturnValue(unlinked)
+
+    renderWithProviders(
+      <Routes><Route path="training/weeks/:weekNumber/workouts/:workoutId" element={<WorkoutPage />} /></Routes>,
+      { route: '/training/weeks/2/workouts/workout-a' },
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Finish workout' }))
+
+    expect(finish.mutateAsync).toHaveBeenCalledWith('week-2-a')
+    expect(screen.queryByRole('dialog', { name: 'Finish workout' })).not.toBeInTheDocument()
+  })
+
   it('renders labelled prescriptions, verbatim cues, and compact demo fallbacks', () => {
     const youtubeExercise = {
       ...exercise,

@@ -95,6 +95,8 @@ data class ExerciseExecutionRecord(
     val targetNote: String?,
     val executionNote: String?,
     val sets: List<PerformedSetRecord>,
+    /** Labelled set columns on this movement's Sheet row, from import provenance; null when unknown. */
+    val sheetSetSlots: Int? = null,
 )
 
 data class WorkoutGroupExecutionRecord(
@@ -124,7 +126,11 @@ data class WorkoutDetailRecord(
     val workoutNote: String?,
     val session: TrainingSessionRecord?,
     val groups: List<WorkoutGroupExecutionRecord>,
+    /** The program's linked Sheet, and where this week sits in it when it was imported. */
+    val sheet: WorkoutSheetRecord? = null,
 )
+
+data class WorkoutSheetRecord(val spreadsheetTitle: String, val tabTitle: String?, val sheetWeekImported: Boolean)
 
 data class SetInput(
     val reps: Int?,

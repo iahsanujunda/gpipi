@@ -229,6 +229,10 @@ class TrainingWriteServiceTest : PersistenceTest() {
             listOf("Q14", "R14", "S14"),
             preview.preview.single().cells.filter { it.setNumber == 3 }.map { it.address },
         )
+        assertEquals(
+            listOf(false, false, false, false, false, false, true, true, true),
+            preview.preview.single().cells.sortedBy { it.setNumber }.map { it.afterLabelledColumns },
+        )
         assertEquals("SUCCEEDED", ok(workout.service.confirm(workout.owner, attemptId)).status)
         assertEquals(SheetValue("NUMBER", "10"), workout.gateway.value("Q14"))
         assertEquals(SheetValue("NUMBER", "7.5"), workout.gateway.value("R14"))

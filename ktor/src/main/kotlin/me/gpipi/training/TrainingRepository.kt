@@ -333,6 +333,7 @@ class TrainingRepository {
         } else {
             snapshotExercises(header.session.id)
         }
+        val sheetSlots = sheetSetSlots(exerciseRows.map(ExerciseRow::prescriptionId))
         val setsByExercise = header.session?.let { activeSets(it.id) }.orEmpty()
             .groupBy { it.first }
             .mapValues { (_, values) -> values.map { it.second } }
@@ -362,6 +363,7 @@ class TrainingRepository {
                             targetNote = row.targetNote,
                             executionNote = row.executionNote,
                             sets = row.performedExerciseId?.let(setsByExercise::get).orEmpty(),
+                            sheetSetSlots = sheetSlots[row.prescriptionId],
                         )
                     },
                 )
@@ -378,8 +380,35 @@ class TrainingRepository {
             workoutNote = header.workoutNote,
             session = header.session,
             groups = groups,
+            sheet = workoutSheet(header.program.id, header.weekId),
         )
     }
+
+    /** Labelled set columns per prescription, counted from the reps destinations import recorded. */
+    private fun sheetSetSlots(prescriptionIds: List<UUID>): Map<UUID, Int> =
+        prescriptionIds.distinct().mapNotNull { prescriptionId ->
+            rows(
+                """
+                select max((cell ->> 'setNumber')::integer) as slots
+                from sheet_prescription_link spl, jsonb_array_elements(spl.execution_cells) cell
+                where spl.prescription_id = ? and cell ->> 'field' = 'REPS'
+                """.trimIndent(),
+                listOf(uuid(prescriptionId)),
+            ) { rs -> rs.getInt("slots").takeUnless { rs.wasNull() } }
+                .singleOrNull()?.let { prescriptionId to it }
+        }.toMap()
+
+    private fun workoutSheet(programId: UUID, weekId: UUID): WorkoutSheetRecord? = rows(
+        """
+        select sl.spreadsheet_title, swl.tab_title, swl.week_id is not null as imported
+        from sheet_link sl
+        left join sheet_week_link swl on swl.week_id = ? and swl.sheet_link_id = sl.id
+        where sl.program_id = ? and sl.replaced_at is null
+        """.trimIndent(),
+        listOf(uuid(weekId), uuid(programId)),
+    ) { rs ->
+        WorkoutSheetRecord(rs.getString("spreadsheet_title"), rs.getString("tab_title"), rs.getBoolean("imported"))
+    }.singleOrNull()
 
     fun ensureSessionWithSnapshots(
         ownerUserId: String,

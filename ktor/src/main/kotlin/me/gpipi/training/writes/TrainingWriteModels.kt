@@ -336,6 +336,8 @@ data class TrainingWritePreviewCellResponse(
     val current: String? = null,
     val proposed: String? = null,
     val action: String,
+    /** True for a set written into the unlabelled columns after the Sheet's labelled set columns. */
+    val afterLabelledColumns: Boolean = false,
 )
 
 @Serializable

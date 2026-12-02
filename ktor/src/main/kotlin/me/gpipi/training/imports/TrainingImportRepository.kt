@@ -826,8 +826,9 @@ class TrainingImportRepository {
             ?.groupValues?.get(1)?.toInt() ?: return emptyList()
         val counters = mutableMapOf<String, Int>()
         return layout.sortedBy(ExecutionLayoutCell::column).mapNotNull { cell ->
+            // Same labels as the writer (TrainingWriteExecutionLayout): a timed movement's column is its primary slot.
             val field = when (cell.label.trim().lowercase()) {
-                "rep", "reps" -> "REPS"
+                "rep", "reps", "time", "duration", "durasi" -> "REPS"
                 "load", "kg" -> "LOAD"
                 "rir" -> "RIR"
                 else -> null

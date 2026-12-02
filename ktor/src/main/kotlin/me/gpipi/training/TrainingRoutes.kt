@@ -107,6 +107,7 @@ data class ExerciseExecutionResponse(
     val targetNote: String?,
     val executionNote: String?,
     val sets: List<PerformedSetResponse>,
+    val sheetSetSlots: Int? = null,
 )
 
 @Serializable
@@ -139,7 +140,11 @@ data class WorkoutDetailResponse(
     val workoutNote: String?,
     val session: SessionResponse?,
     val groups: List<WorkoutGroupResponse>,
+    val sheet: WorkoutSheetResponse? = null,
 )
+
+@Serializable
+data class WorkoutSheetResponse(val spreadsheetTitle: String, val tabTitle: String?, val sheetWeekImported: Boolean)
 
 @Serializable
 data class PutSetRequest(
@@ -513,10 +518,12 @@ private fun WorkoutDetailRecord.toResponse() = WorkoutDetailResponse(
                             set.targetReps, set.targetLoad, set.targetRir, set.targetTempo,
                         )
                     },
+                    sheetSetSlots = exercise.sheetSetSlots,
                 )
             },
         )
     },
+    sheet = sheet?.let { WorkoutSheetResponse(it.spreadsheetTitle, it.tabTitle, it.sheetWeekImported) },
 )
 
 private fun CreateProgramRequest.toInput(startsOn: LocalDate?) = ProgramAuthoringInput(

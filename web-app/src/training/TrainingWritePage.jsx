@@ -362,7 +362,9 @@ function ExecutionPreview({ write, onWrite, pending }) {
                         py: 1.25,
                         borderBottom: 1,
                         borderColor: 'divider',
-                        bgcolor: cell.action === 'CLEAR' && cell.current ? 'error.light' : 'transparent',
+                        bgcolor: cell.action === 'CLEAR' && cell.current
+                          ? 'error.light'
+                          : cell.afterLabelledColumns ? 'highlight.main' : 'transparent',
                       }}
                     >
                       <Typography sx={monoSx}>{cell.setNumber}</Typography>
@@ -376,6 +378,11 @@ function ExecutionPreview({ write, onWrite, pending }) {
                   ))}
                 </Box>
               </Box>
+              {[...new Set(movement.cells.filter((cell) => cell.afterLabelledColumns).map((cell) => cell.setNumber))].map((setNumber) => (
+                <Typography key={setNumber} color="primary.main" sx={{ fontSize: '0.75rem', fontWeight: 700, mt: 0.75 }}>
+                  Set {setNumber} · after the labelled columns
+                </Typography>
+              ))}
             </Box>
           ))}
         </Stack>

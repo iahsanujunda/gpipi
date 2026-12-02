@@ -260,3 +260,56 @@ test('a re-pull shows only what changed, accepts known matches in one tap, and a
     ['Banded pull apart', 'CREATE', 'REPS'],
   ])
 })
+
+test('finishing a Sheet-linked workout can go straight to the Sheet write preview', async ({ page }) => {
+  const weekId = '62000000-0000-0000-0000-000000000002'
+  const workoutId = '61000000-0000-0000-0000-000000000002'
+  let status = 'IN_PROGRESS'
+  let finished = false
+  const detail = () => ({
+    program: { id: '60000000-0000-0000-0000-000000000300', name: 'Running Strength M2', note: null, startsOn: null, active: true },
+    currentWeekNumber: 2,
+    weekId,
+    weekNumber: 2,
+    skipped: false,
+    workoutId,
+    workoutName: 'Full Body 1',
+    workoutNote: null,
+    session: { id: '63000000-0000-0000-0000-000000000002', performedOn: '2026-12-02', status, note: null, updatedAt: '2026-12-02T03:00:00Z', completedAt: status === 'COMPLETED' ? '2026-12-02T04:00:00Z' : null },
+    sheet: { spreadsheetTitle: 'Running Strength M2', tabTitle: 'Full Body 1', sheetWeekImported: true },
+    groups: [{
+      position: 1, label: 'A', kind: 'STRAIGHT_SET',
+      exercises: [{
+        prescriptionId: '64000000-0000-0000-0000-000000000002', performedExerciseId: '65000000-0000-0000-0000-000000000002',
+        position: 1, exerciseName: 'Barbell RDL', demoUrl: null, executionType: 'REPS',
+        targetSets: '3', targetRest: null, targetReps: '10', targetLoad: '45 kg', targetRir: '3', targetTempo: null,
+        targetNote: null, executionNote: null, sheetSetSlots: 3,
+        sets: [1, 2, 3].map((setNumber) => ({ id: `s-${setNumber}`, setNumber, reps: 10, durationSeconds: null, load: '45', rir: 2, note: null })),
+      }],
+    }],
+  })
+  await page.route(`**/api/training/weeks/2/workouts/${workoutId}`, (route) => route.fulfill({
+    contentType: 'application/json', body: JSON.stringify(detail()),
+  }))
+  await page.route(`**/api/training/weeks/${weekId}/finish`, (route) => {
+    finished = true
+    status = 'COMPLETED'
+    return route.fulfill({ status: 204 })
+  })
+  await page.route('**/api/training/sessions/*/write*', (route) => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ state: 'NOT_WRITTEN', sessionId: '63000000-0000-0000-0000-000000000002', linkedSheetTitle: null, googleConnected: false }),
+  }))
+
+  await page.goto(`/training/weeks/2/workouts/${workoutId}`)
+  await expect(page.getByText('Goes into the unlabelled columns after Set 3 in the Sheet, as you would type it by hand.')).toBeVisible()
+  await page.getByRole('button', { name: 'Finish workout' }).click()
+
+  const sheet = page.getByRole('dialog', { name: 'Finish workout' })
+  await expect(sheet.getByText('Full Body 1 tab · Sheet Week 2 · from import')).toBeVisible()
+  await expectNoHorizontalOverflow(page)
+  await sheet.getByRole('button', { name: 'Finish & preview Sheet write' }).click()
+
+  await expect(page).toHaveURL(new RegExp(`/training/weeks/2/workouts/${workoutId}/write$`))
+  expect(finished).toBe(true)
+})

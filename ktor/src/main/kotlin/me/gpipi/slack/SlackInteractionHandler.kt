@@ -10,6 +10,9 @@ import me.gpipi.inbound.InboundRepository
 import me.gpipi.shopping.ShoppingItemText
 import me.gpipi.shopping.ShoppingService
 import org.jetbrains.exposed.v1.jdbc.Database
+import org.slf4j.LoggerFactory
+
+private val slackInteractionLog = LoggerFactory.getLogger(SlackInteractionHandler::class.java)
 
 class SlackInteractionHandler(
     private val db: Database,
@@ -21,9 +24,17 @@ class SlackInteractionHandler(
     private val slack: SlackClient,
     private val members: HouseholdMemberRepository,
 ) {
-    /** Card buttons act only for household members, like mentions do. */
-    suspend fun isMember(slackUserId: String?): Boolean =
-        slackUserId != null && dbQuery(db) { members.find(slackUserId) } != null
+    /** Card buttons act only for household members, like mentions do. Logs the ID it refuses. */
+    suspend fun isMember(slackUserId: String?): Boolean {
+        val member = slackUserId != null && dbQuery(db) { members.find(slackUserId) } != null
+        if (!member) {
+            slackInteractionLog.info(
+                "Ignored a Slack card click from {}: not a household member. Add a household_member row for this Slack user ID to let them use the bot.",
+                slackUserId ?: "an interaction without a user",
+            )
+        }
+        return member
+    }
 
     suspend fun handleConfirm(draftId: UUID, finalCategoryId: UUID, categoryName: String, responseUrl: String?) {
         val draft = dbQuery(this.db) {

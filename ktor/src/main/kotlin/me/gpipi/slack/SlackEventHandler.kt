@@ -21,7 +21,11 @@ class SlackEventHandler(
         // Only household members use the bot. Anyone else in a shared channel (a guest or a
         // Slack Connect partner) is ignored: not stored, not answered, and given no login link.
         val member = dbQuery(db) { members.find(mention.userId) } ?: run {
-            slackEventLog.info("Ignoring a Slack mention from a user who is not a household member")
+            // Logged with the ID so "the bot ignored me" can be answered by adding that row.
+            slackEventLog.info(
+                "Ignored a Slack mention from {}: not a household member. Add a household_member row for this Slack user ID to let them use the bot.",
+                mention.userId,
+            )
             return
         }
         val msg = mention.copy(senderName = member.displayName)

@@ -1,5 +1,6 @@
 package me.gpipi.slack
 
+import me.gpipi.support.captureLogs
 import me.gpipi.support.insertHouseholdMember
 import me.gpipi.household.HouseholdMemberRepository
 import java.util.UUID
@@ -82,13 +83,17 @@ class SlackEventHandlerTest : PersistenceTest() {
 
     @Test
     fun `a mention from someone who is not a household member is ignored entirely`() {
-        handle(envelope(text = "<@BOT> open", user = "U-GUEST"))
-        handle(envelope(eventId = "Ev002", text = "<@BOT> 1500 ramen", user = "U-GUEST"))
+        val logs = captureLogs(SlackEventHandler::class.java) {
+            handle(envelope(text = "<@BOT> open", user = "U-GUEST"))
+            handle(envelope(eventId = "Ev002", text = "<@BOT> 1500 ramen", user = "U-GUEST"))
+        }
 
         // Not stored, no command run: a guest can neither log an expense nor mint a login link.
         assertEquals(0L, inboundCount())
         assertEquals(0, openCommand.calls)
         assertEquals(0, defaultCommand.calls)
+        // The log names the ID, so "the bot ignored me" can be fixed by adding that row.
+        assertEquals(2, logs.count { "U-GUEST" in it && "not a household member" in it })
     }
 
     @Test

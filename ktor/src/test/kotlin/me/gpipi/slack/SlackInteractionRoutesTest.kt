@@ -1,5 +1,6 @@
 package me.gpipi.slack
 
+import me.gpipi.support.captureLogs
 import me.gpipi.support.insertHouseholdMember
 import me.gpipi.household.HouseholdMemberRepository
 import io.mockk.coVerify
@@ -213,11 +214,14 @@ class SlackInteractionRoutesTest : PersistenceTest() {
             confirmPayload(draftId = draftId.toString(), categoryId = predicted.toString(), userId = "U-GUEST"),
         )
 
-        assertEquals(HttpStatusCode.OK, postSigned(body))
-        // Slack still gets its 3-second ack, but nothing is recorded or answered.
-        Thread.sleep(500)
+        val logs = captureLogs(SlackInteractionHandler::class.java) {
+            runBlocking { assertEquals(HttpStatusCode.OK, postSigned(body)) }
+            // Slack still gets its 3-second ack, but nothing is recorded or answered.
+            Thread.sleep(500)
+        }
         coVerify(exactly = 0) { slack.replaceCard(any(), any()) }
         assertEquals(0L, query { Expense.selectAll().count() })
+        assertEquals(1, logs.count { "U-GUEST" in it && "not a household member" in it })
     }
 
     @Test

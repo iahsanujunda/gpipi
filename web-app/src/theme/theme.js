@@ -65,6 +65,14 @@ export const theme = createTheme({
         '*:focus-visible': { outline: '3px solid #0F80AA', outlineOffset: 2 },
       },
     },
+    // Dialogs and bottom sheets sit at zIndex.modal + 4 to clear the navigation
+    // layers (modal .. modal + 2). Popovers (select menus) open from inside those
+    // surfaces, so they must stack above them or they render hidden underneath.
+    MuiPopover: {
+      styleOverrides: {
+        root: ({ theme }) => ({ zIndex: theme.zIndex.modal + 5 }),
+      },
+    },
     MuiButton: {
       defaultProps: { disableElevation: true },
       styleOverrides: {

@@ -129,6 +129,36 @@ test('top-up preview, swap, record, and wallet activity stay in one flow', async
   await expect(page.getByText('July salary').first()).toBeVisible()
 })
 
+test('moves money between two wallets from the desktop dialog', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.reload()
+
+  const everydayCard = page.getByRole('article').filter({ hasText: 'Everyday account' })
+  const billsCard = page.getByRole('article').filter({ hasText: 'Bills account' })
+  const balanceOf = async (card) => Number(
+    (await card.locator('p').filter({ hasText: '¥' }).first().textContent()).replace(/[¥,]/g, '').replace('−', '-'),
+  )
+  const yen = (value) => `${value < 0 ? '−' : ''}¥${Math.abs(value).toLocaleString('ja-JP')}`
+  const everydayBefore = await balanceOf(everydayCard)
+  const billsBefore = await balanceOf(billsCard)
+
+  await billsCard.getByRole('button', { name: 'Move money' }).click()
+  const movement = page.getByRole('dialog', { name: 'Move money' })
+
+  await movement.getByRole('combobox', { name: 'From' }).click()
+  await page.getByRole('option', { name: 'Everyday account' }).click()
+  await expect(movement.getByRole('combobox', { name: 'From' })).toContainText('Everyday account')
+
+  await movement.getByRole('textbox', { name: 'Amount' }).fill('5000')
+  await expect(movement.getByText('CURRENT RECORDED BALANCE')).toBeVisible()
+  await movement.getByRole('button', { name: 'Review money movement' }).click()
+  await movement.getByRole('button', { name: 'Record money movement' }).click()
+
+  await expect(page.getByRole('status')).toContainText('Money movement recorded')
+  await expect(everydayCard).toContainText(yen(everydayBefore - 5000))
+  await expect(billsCard).toContainText(yen(billsBefore + 5000))
+})
+
 test('wallet list, movement dialog, detail, and editor adapt at the medium viewport', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 800 })
   await page.reload()

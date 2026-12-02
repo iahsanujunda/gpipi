@@ -56,7 +56,7 @@ dependencies {
     constraints {
         // Flyway brings Jackson 3 in; 3.1.4 has a denial-of-service advisory fixed in 3.1.8.
         implementation("tools.jackson.core:jackson-core:3.1.8")
-        implementation("tools.jackson.core:jackson-databind:3.1.8")
+        implementation("tools.jackson.core:jackson-databind:3.3.0")
     }
     implementation("com.zaxxer:HikariCP:7.1.0")
     implementation("com.sksamuel.aedile:aedile-core:3.0.4")

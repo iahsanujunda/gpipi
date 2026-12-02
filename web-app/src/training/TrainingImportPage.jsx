@@ -16,6 +16,7 @@ import {
 } from '@mui/material'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ArrowBackIcon, SheetIcon } from '@/app/AppIcons'
+import ExercisePicker, { ExerciseField } from './ExercisePicker'
 import {
   useApplyTrainingImport,
   useChooseTrainingImportWeek,
@@ -286,6 +287,15 @@ function reviewState(importData) {
 
 function ReviewEditor({ data, exercises, onSave, onApply, saving, applying }) {
   const [workouts, setWorkouts] = useState(() => reviewState(data))
+  const [pickerTarget, setPickerTarget] = useState(null)
+  const pickerMovement = pickerTarget
+    ? workouts[pickerTarget[0]]?.groups[pickerTarget[1]]?.prescriptions[pickerTarget[2]]
+    : null
+
+  function chooseFromPicker(changes) {
+    updateMovement(...pickerTarget, changes)
+    setPickerTarget(null)
+  }
   const allResolved = workouts.every((workout) => workout.groups.every((group) => group.prescriptions.every((movement) => (
     movement.decision === 'EXCLUDE'
       || (movement.executionType && (
@@ -409,9 +419,11 @@ function ReviewEditor({ data, exercises, onSave, onApply, saving, applying }) {
                             <MenuItem value="EXCLUDE">Exclude movement</MenuItem>
                           </TextField>
                           {movement.decision === 'MATCH' && (
-                            <TextField label="Existing exercise" onChange={(event) => updateMovement(workoutIndex, groupIndex, movementIndex, { exerciseId: event.target.value })} required select value={movement.exerciseId}>
-                              {exercises.map((exercise) => <MenuItem key={exercise.id} value={exercise.id}>{exercise.name}</MenuItem>)}
-                            </TextField>
+                            <ExerciseField
+                              label="Existing exercise"
+                              onClick={() => setPickerTarget([workoutIndex, groupIndex, movementIndex])}
+                              value={exercises.find((exercise) => exercise.id === movement.exerciseId)?.name}
+                            />
                           )}
                           {movement.decision === 'CREATE' && (
                             <TextField label="New exercise name" onChange={(event) => updateMovement(workoutIndex, groupIndex, movementIndex, { newExerciseName: event.target.value })} required value={movement.newExerciseName} />
@@ -447,6 +459,14 @@ function ReviewEditor({ data, exercises, onSave, onApply, saving, applying }) {
           </Stack>
         </Paper>
       ))}
+      <ExercisePicker
+        exercises={exercises}
+        onClose={() => setPickerTarget(null)}
+        onCreate={(name) => chooseFromPicker({ decision: 'CREATE', exerciseId: '', newExerciseName: name })}
+        onSelect={(exercise) => chooseFromPicker({ decision: 'MATCH', exerciseId: exercise.id })}
+        open={Boolean(pickerTarget)}
+        selectedExerciseId={pickerMovement?.exerciseId || null}
+      />
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ justifyContent: 'flex-end' }}>
         <Button disabled={!allResolved || saving} onClick={save} variant="outlined">Save reviewed week</Button>
         <Button disabled={!persisted || applying} onClick={onApply} variant="contained">

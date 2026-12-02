@@ -18,6 +18,7 @@ data class ExerciseCatalogRecord(
     val name: String,
     val demoUrl: String?,
     val aliases: List<String>,
+    val inActiveProgram: Boolean,
 )
 
 data class WeekWorkoutRecord(

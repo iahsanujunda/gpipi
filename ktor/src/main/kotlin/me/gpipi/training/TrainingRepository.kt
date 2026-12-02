@@ -39,7 +39,17 @@ class TrainingRepository {
         rows(
             """
             select e.id, e.name, e.demo_url,
-                   coalesce(string_agg(ea.alias, E'\u001f' order by lower(ea.alias)), '') as aliases
+                   coalesce(string_agg(ea.alias, E'\u001f' order by lower(ea.alias)), '') as aliases,
+                   exists (
+                       select 1
+                       from prescription pr
+                       join workout_group wg on wg.id = pr.group_id
+                       join workout_week ww on ww.id = wg.week_id
+                       join workout w on w.id = ww.workout_id
+                       join program p on p.id = w.program_id
+                       where pr.exercise_id = e.id and pr.archived_at is null
+                         and p.owner_user_id = e.owner_user_id and p.active
+                   ) as in_active_program
             from exercise e
             left join exercise_alias ea on ea.exercise_id = e.id and ea.owner_user_id = e.owner_user_id
             where e.owner_user_id = ?
@@ -53,6 +63,7 @@ class TrainingRepository {
                 name = rs.getString("name"),
                 demoUrl = rs.getString("demo_url"),
                 aliases = rs.getString("aliases").takeIf(String::isNotEmpty)?.split('\u001f').orEmpty(),
+                inActiveProgram = rs.getBoolean("in_active_program"),
             )
         }
 

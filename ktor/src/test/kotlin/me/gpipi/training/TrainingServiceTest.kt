@@ -359,6 +359,29 @@ class TrainingServiceTest : PersistenceTest() {
         assertEquals(false, programs.single { it.id == second.id }.active)
     }
 
+    @Test
+    fun `the exercise catalog marks exercises used by the active program`() = runBlocking {
+        val first = assertIs<ProgramCreateResult.Created>(service.createProgram(OWNER, programInput()))
+        assertIs<ProgramCreateResult.Created>(
+            service.createProgram(OWNER, programInput(name = "M2", movementPrefix = "M2 ")),
+        )
+
+        fun inActiveProgram() = runBlocking {
+            service.exercises(OWNER).associate { it.name to it.inActiveProgram }
+        }
+        assertEquals(
+            mapOf(
+                "M2 Plank" to true, "M2 Squat" to true, "M2 Suitcase carry" to true,
+                "Plank" to false, "Squat" to false, "Suitcase carry" to false,
+            ),
+            inActiveProgram(),
+        )
+
+        assertEquals(TrainingMutationResult.Updated, service.activateProgram(OWNER, first.id))
+        assertEquals(listOf("Plank", "Squat", "Suitcase carry"), inActiveProgram().filterValues { it }.keys.sorted())
+        assertEquals(emptyList(), service.exercises("U-other"))
+    }
+
     private suspend fun createProgram() {
         assertIs<ProgramCreateResult.Created>(service.createProgram(OWNER, programInput()))
     }

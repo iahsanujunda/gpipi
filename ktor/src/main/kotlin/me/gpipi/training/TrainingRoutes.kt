@@ -33,6 +33,7 @@ data class ExerciseCatalogResponse(
     val name: String,
     val demoUrl: String?,
     val aliases: List<String>,
+    val inActiveProgram: Boolean,
 )
 
 @Serializable
@@ -412,7 +413,7 @@ private fun TrainingProgramRecord.toResponse() = TrainingProgramResponse(
 )
 
 private fun ExerciseCatalogRecord.toResponse() = ExerciseCatalogResponse(
-    id.toString(), name, demoUrl, aliases,
+    id.toString(), name, demoUrl, aliases, inActiveProgram,
 )
 
 private fun WeekOverviewRecord.toResponse() = WeekOverviewResponse(

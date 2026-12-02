@@ -302,9 +302,10 @@ test('manual flow creates program details, then adds a workout from empty curren
   await page.getByRole('link', { name: 'Create manually' }).click()
 
   await page.getByLabel('Workout name').fill('Full Body 1')
-  await page.getByLabel('Exercise — select or create').click()
-  await page.getByRole('option', { name: 'Create a new exercise…' }).click()
-  await page.getByLabel('New exercise name').fill('Front squat')
+  await page.getByRole('button', { name: /Exercise/ }).click()
+  await page.getByLabel('Search exercises').fill('Front squat')
+  await page.getByRole('button', { name: 'Create “Front squat”' }).click()
+  await expect(page.getByLabel('New exercise name')).toHaveValue('Front squat')
   await page.getByLabel('Execution type — confirm').click()
   await page.getByRole('option', { name: 'Reps', exact: true }).click()
   await page.getByLabel('Sets').fill('3')

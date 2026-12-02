@@ -387,11 +387,13 @@ function ExecutionPreview({ write, onWrite, pending }) {
   )
 }
 
-function VerifiedWrite({ write, onFinish }) {
+function VerifiedWrite({ write, programName, onFinish }) {
   return (
     <Stack spacing={3}>
       <Stack spacing={0.5}>
-        <Typography color="text.secondary" sx={eyebrowSx}>M1 · Week {write.sourceWeekNumber}</Typography>
+        <Typography color="text.secondary" sx={eyebrowSx}>
+          {[programName, `Week ${write.sourceWeekNumber}`].filter(Boolean).join(' · ')}
+        </Typography>
         <Typography component="h1" variant="h4">{write.sourceWorkoutName}</Typography>
       </Stack>
       <Paper variant="outlined" sx={{ bgcolor: 'highlight.main', borderColor: 'brandAccent.main', p: 2 }}>
@@ -654,7 +656,7 @@ export default function TrainingWritePage() {
     )
   }
   if (write.status === 'SUCCEEDED') {
-    return <VerifiedWrite onFinish={() => navigate('/training')} write={write} />
+    return <VerifiedWrite onFinish={() => navigate('/training')} programName={detail.data?.program?.name} write={write} />
   }
   if (write.status === 'UNKNOWN') {
     return (

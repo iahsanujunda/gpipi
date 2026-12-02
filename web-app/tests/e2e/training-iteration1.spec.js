@@ -108,7 +108,7 @@ test('navigation opens the derived current week and preserves week history retur
   await expectNoHorizontalOverflow(page)
 
   await page.getByRole('button', { name: 'Open navigation' }).click()
-  await expect(page.getByRole('button', { name: 'Add Program' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'New program' })).toBeVisible()
   await page.getByRole('button', { name: 'Close navigation' }).click()
 
   await page.getByRole('button', { name: 'Previous authored week' }).click()
@@ -278,8 +278,8 @@ test('manual flow creates program details, then adds a workout from empty curren
   await page.goto('/training')
   await expect(page.getByRole('heading', { name: 'No Active Program' })).toBeVisible()
   await expect(page.getByText(/author the prescribed/i)).toHaveCount(0)
-  await page.getByRole('button', { name: 'Open navigation' }).click()
-  await page.getByRole('button', { name: 'Add Program' }).click()
+  await page.getByRole('button', { name: 'New program' }).click()
+  await page.getByRole('dialog', { name: 'New program' }).getByRole('button', { name: 'Create without a Sheet' }).click()
 
   await expect(page.getByRole('heading', { name: 'Create Program' })).toBeVisible()
   await expect(page.getByText('Import from Google Sheet')).toHaveCount(0)

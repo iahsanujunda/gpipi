@@ -59,10 +59,13 @@ import me.gpipi.training.google.GoogleDriveSheetClient
 import me.gpipi.training.google.GoogleOAuthClient
 import me.gpipi.training.google.GoogleTrainingSheetGateway
 import me.gpipi.training.google.googleSettings
+import me.gpipi.training.imports.ProgramFromSheetRepository
+import me.gpipi.training.imports.ProgramFromSheetService
 import me.gpipi.training.imports.TrainingImportRepository
 import me.gpipi.training.imports.TrainingImportService
 import me.gpipi.training.imports.TrainingPrescriptionExtractionService
 import me.gpipi.training.imports.trainingImportApiRoutes
+import me.gpipi.training.imports.trainingProgramSheetApiRoutes
 import me.gpipi.training.writes.TrainingWriteMatchingService
 import me.gpipi.training.writes.TrainingWriteRepository
 import me.gpipi.training.writes.TrainingWriteService
@@ -184,6 +187,12 @@ fun Application.configureRouting() {
         sheets = GoogleTrainingSheetGateway(googleHttpClient),
         extractor = TrainingPrescriptionExtractionService(trainingExtractionClient),
     )
+    val programFromSheetService = ProgramFromSheetService(
+        db = db,
+        repository = ProgramFromSheetRepository(),
+        google = googleConnectionService,
+        sheets = GoogleTrainingSheetGateway(googleHttpClient),
+    )
     val trainingWriteService = TrainingWriteService(
         db = db,
         repository = TrainingWriteRepository(),
@@ -250,6 +259,7 @@ fun Application.configureRouting() {
             shoppingApiRoutes(shoppingService)
             trainingApiRoutes(trainingService)
             trainingImportApiRoutes(googleConnectionService, trainingImportService, webBaseUrl)
+            trainingProgramSheetApiRoutes(googleConnectionService, programFromSheetService)
             trainingWriteApiRoutes(googleConnectionService, trainingWriteService)
         }
         if (isDev) {

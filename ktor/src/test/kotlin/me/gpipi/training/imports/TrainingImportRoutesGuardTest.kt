@@ -53,4 +53,23 @@ class TrainingImportRoutesGuardTest {
         }
         assertEquals(HttpStatusCode.Unauthorized, apply.status)
     }
+
+    @Test
+    fun `program-from-Sheet calls without a session are rejected`() = testApplication {
+        boot()
+
+        val preview = client.post("/api/training/programs/from-sheet/preview") {
+            header(HttpHeaders.Origin, "https://budget.test")
+            contentType(ContentType.Application.Json)
+            setBody("""{"selectionToken":"opaque-selection"}""")
+        }
+        assertEquals(HttpStatusCode.Unauthorized, preview.status)
+
+        val create = client.post("/api/training/programs/from-sheet") {
+            header(HttpHeaders.Origin, "https://budget.test")
+            contentType(ContentType.Application.Json)
+            setBody("""{"selectionToken":"opaque-selection","name":"M3","tabs":[]}""")
+        }
+        assertEquals(HttpStatusCode.Unauthorized, create.status)
+    }
 }

@@ -173,6 +173,36 @@ fun Route.trainingImportApiRoutes(
     }
 }
 
+/** Phase 5 §4.2: start a program from its Sheet. Both calls read the chosen Sheet; only create stores anything. */
+fun Route.trainingProgramSheetApiRoutes(
+    google: GoogleConnectionService,
+    programSheets: ProgramFromSheetService,
+) {
+    route("/api/training/programs/from-sheet") {
+        post("/preview") {
+            val actorId = call.importActorId() ?: return@post
+            val request = call.receive<ProgramSheetPreviewRequest>()
+            try {
+                val selected = google.resolveSheetSelection(actorId, request.selectionToken)
+                call.respondImport(programSheets.preview(actorId, selected.spreadsheetId))
+            } catch (ex: GoogleIntegrationException) {
+                call.respond(HttpStatusCode.BadRequest, ImportApiError(ex.message.orEmpty()))
+            }
+        }
+
+        post {
+            val actorId = call.importActorId() ?: return@post
+            val request = call.receive<CreateProgramFromSheetRequest>()
+            try {
+                val selected = google.resolveSheetSelection(actorId, request.selectionToken)
+                call.respondImport(programSheets.create(actorId, selected.spreadsheetId, request), HttpStatusCode.Created)
+            } catch (ex: GoogleIntegrationException) {
+                call.respond(HttpStatusCode.BadRequest, ImportApiError(ex.message.orEmpty()))
+            }
+        }
+    }
+}
+
 private suspend fun ApplicationCall.importActorId(): String? {
     val value = principal<UserSession>()?.userId
     if (value == null) respond(HttpStatusCode.Unauthorized)

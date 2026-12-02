@@ -322,3 +322,19 @@ export function useVerifyTrainingWrite() {
     { method: 'POST' },
   ))
 }
+
+export function usePreviewProgramFromSheet() {
+  return useMutation({
+    mutationFn: (selectionToken) => apiFetch('/api/training/programs/from-sheet/preview', {
+      method: 'POST',
+      body: { selectionToken },
+    }),
+  })
+}
+
+export function useCreateProgramFromSheet() {
+  return useTrainingMutation((request) => apiFetch('/api/training/programs/from-sheet', {
+    method: 'POST',
+    body: request,
+  }))
+}

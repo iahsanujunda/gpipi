@@ -97,6 +97,9 @@ interface TrainingSheetGateway {
 private val weekLabel = Regex("(?i)\\b(?:week|minggu)\\s*[-:]?\\s*(\\d+)\\b")
 private val executionHeader = Regex("(?i)^(?:eksekusi|realisasi)(?:\\b.*)?$")
 
+/** True when the tab has an `Eksekusi`/`Realisasi` header anywhere, i.e. looks like a workout table. */
+fun SheetTabGrid.hasExecutionHeader(): Boolean = cells.any { executionHeader.matches(it.display.trim()) }
+
 fun SheetTabGrid.weekLabels(): Map<Int, List<SheetCell>> = cells.mapNotNull { cell ->
     val number = cell.weekNumber()
     number?.let { it to cell }

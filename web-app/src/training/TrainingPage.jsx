@@ -10,10 +10,11 @@ import {
   Stack,
   Typography,
 } from '@mui/material'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { AddIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, MoreIcon } from '@/app/AppIcons'
 import { usePageAction } from '@/app/pageActions'
 import AnimatedBottomSheet from '@/components/AnimatedBottomSheet'
+import NewProgramSheet from './NewProgramSheet'
 import ProgramSheet from './ProgramSheet'
 import { useTrainingLifecycle, useTrainingOverview } from './queries'
 
@@ -104,12 +105,12 @@ function TrainingLoading() {
   )
 }
 
-function NoActiveProgram() {
+function NoActiveProgram({ onNewProgram }) {
   return (
     <Stack spacing={2.5} sx={{ maxWidth: 620, alignItems: 'flex-start' }}>
       <Typography component="h1" variant="h4">No Active Program</Typography>
-      <Typography color="text.secondary">Create a program to start logging workouts.</Typography>
-      <Button component={Link} startIcon={<AddIcon />} to="/training/program" variant="contained">
+      <Typography color="text.secondary">Start a program from your trainer’s Sheet, or create one by hand.</Typography>
+      <Button onClick={onNewProgram} startIcon={<AddIcon />} variant="contained">
         New program
       </Button>
     </Stack>
@@ -120,33 +121,59 @@ export default function TrainingPage() {
   const { weekNumber: routeWeek } = useParams()
   const requestedWeek = routeWeek ? Number.parseInt(routeWeek, 10) : undefined
   const navigate = useNavigate()
+  const location = useLocation()
+  const [searchParams, setSearchParams] = useSearchParams()
   const overview = useTrainingOverview(Number.isInteger(requestedWeek) ? requestedWeek : undefined)
   const skip = useTrainingLifecycle('skip')
   const restore = useTrainingLifecycle('restore')
   const [notice, setNotice] = useState(null)
   const [addWorkoutOpen, setAddWorkoutOpen] = useState(false)
   const [programSheetOpen, setProgramSheetOpen] = useState(false)
-  const addProgram = useCallback(() => navigate('/training/program'), [navigate])
+  const [newProgramOpen, setNewProgramOpen] = useState(false)
+  const openNewProgram = useCallback(() => setNewProgramOpen(true), [])
 
   usePageAction(useMemo(() => ({
     id: 'add-training-program',
-    label: 'Add Program',
+    label: 'New program',
     icon: AddIcon,
-    onSelect: addProgram,
-  }), [addProgram]))
+    onSelect: openNewProgram,
+  }), [openNewProgram]))
+
+  // Returning from Google consent (or "Choose the Sheet again") opens the New program sheet.
+  const newProgramFromUrl = searchParams.get('newProgram') === '1' || searchParams.get('google') === 'connected'
+  const newProgramSheetOpen = newProgramOpen || newProgramFromUrl
+  function closeNewProgram() {
+    setNewProgramOpen(false)
+    if (newProgramFromUrl) {
+      setSearchParams((params) => {
+        params.delete('newProgram')
+        params.delete('google')
+        return params
+      }, { replace: true })
+    }
+  }
 
   useEffect(() => {
     if (!routeWeek && overview.data?.selectedWeekNumber) {
-      navigate(`/training/weeks/${overview.data.selectedWeekNumber}`, { replace: true })
+      navigate(`/training/weeks/${overview.data.selectedWeekNumber}${location.search}`, { replace: true })
     }
-  }, [navigate, overview.data?.selectedWeekNumber, routeWeek])
+  }, [navigate, overview.data?.selectedWeekNumber, routeWeek, location.search])
+
+  const newProgramSheet = (
+    <NewProgramSheet onClose={closeNewProgram} open={newProgramSheetOpen} />
+  )
 
   if (overview.isPending) return <TrainingLoading />
   if (overview.isError) {
     return <Alert severity="error">{overview.error.message}</Alert>
   }
   if (!overview.data) {
-    return <NoActiveProgram />
+    return (
+      <>
+        <NoActiveProgram onNewProgram={openNewProgram} />
+        {newProgramSheet}
+      </>
+    )
   }
 
   const data = overview.data
@@ -265,9 +292,14 @@ export default function TrainingPage() {
 
       <ProgramSheet
         onClose={() => setProgramSheetOpen(false)}
+        onNewProgram={() => {
+          setProgramSheetOpen(false)
+          setNewProgramOpen(true)
+        }}
         open={programSheetOpen}
         program={data.program}
       />
+      {newProgramSheet}
 
       <AnimatedBottomSheet
         aria-labelledby="add-workout-title"

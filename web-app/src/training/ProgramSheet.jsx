@@ -163,7 +163,7 @@ function ProgramList({ onActivate, onNewProgram, pending, error }) {
  * The ⋯ program sheet: program details and switching programs. "Switch program" turns the same
  * sheet into the program list rather than stacking a second sheet.
  */
-export default function ProgramSheet({ open, onClose, program, initialView = 'menu' }) {
+export default function ProgramSheet({ open, onClose, onNewProgram, program, initialView = 'menu' }) {
   const titleId = useId()
   const navigate = useNavigate()
   const activate = useActivateTrainingProgram()
@@ -257,7 +257,7 @@ export default function ProgramSheet({ open, onClose, program, initialView = 'me
             <ProgramList
               error={error}
               onActivate={activateProgram}
-              onNewProgram={() => go('/training/program')}
+              onNewProgram={onNewProgram}
               pending={activate.isPending}
             />
           )}

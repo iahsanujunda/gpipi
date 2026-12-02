@@ -45,7 +45,7 @@ dependencies {
     implementation(ktorLibs.server.sessions)
     implementation(ktorLibs.server.cors)
     implementation("org.jetbrains.exposed:exposed-core:1.3.1")
-    implementation("org.jetbrains.exposed:exposed-jdbc:1.3.1")
+    implementation("org.jetbrains.exposed:exposed-jdbc:1.6.1")
     implementation("org.jetbrains.exposed:exposed-java-time:1.3.1")
     implementation("org.jetbrains.exposed:exposed-json:1.3.1")
     implementation("de.quati.pgen:jdbc:0.49.0")

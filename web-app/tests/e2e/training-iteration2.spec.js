@@ -222,12 +222,10 @@ test('one explicit week crosses Sheet selection, mapping, extraction, review, an
     currentImport = reviewImport()
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(currentImport) })
   })
+  let lastReview = null
   await page.route(`**/api/training/imports/${importId}/review`, async (route) => {
-    expect((await route.request().postDataJSON()).workouts[0].groups[0].prescriptions[0]).toMatchObject({
-      decision: 'MATCH',
-      exerciseId,
-      executionType: 'REPS_PER_SIDE',
-    })
+    // Review saves as decisions are made, so only the last save before Apply is checked.
+    lastReview = await route.request().postDataJSON()
     currentImport = reviewImport('MATCH')
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify(currentImport) })
   })
@@ -267,17 +265,21 @@ test('one explicit week crosses Sheet selection, mapping, extraction, review, an
   await page.getByRole('button', { name: 'Confirm Week 5 scope' }).click()
   await page.getByRole('button', { name: 'Extract Week 5' }).click()
 
-  await expect(page.getByText('DB romanian deadlift')).toBeVisible()
-  await expect(page.getByText(/No session or performed set will be created/)).toBeVisible()
-  await page.getByLabel('Exercise decision').click()
-  await page.getByRole('option', { name: 'Match existing exercise' }).click()
-  await page.getByLabel('Existing exercise').click()
-  await page.getByRole('option', { name: 'Romanian deadlift' }).click()
-  await page.getByLabel('Execution type — confirm').click()
-  await page.getByRole('option', { name: 'Reps per side' }).click()
-  await page.getByRole('button', { name: 'Save reviewed week' }).click()
-  await page.getByRole('button', { name: 'Apply Week 5' }).click()
+  const movement = page.getByRole('article', { name: 'DB romanian deadlift' })
+  await expect(movement).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Apply Week 5 · 1 left' })).toBeDisabled()
+  await expectNoHorizontalOverflow(page)
+  await movement.getByRole('button', { name: 'Search…' }).click()
+  await page.getByLabel('Search exercises').fill('romanian')
+  await page.getByRole('button', { name: 'Romanian deadlift' }).click()
+  await movement.getByRole('button', { name: /^Reps \/ side/ }).click()
+  await page.getByRole('button', { name: 'Apply Week 5', exact: true }).click()
 
   await expect(page).toHaveURL(/\/training\/weeks\/5$/)
+  expect(lastReview.workouts[0].groups[0].prescriptions[0]).toMatchObject({
+    decision: 'MATCH',
+    exerciseId,
+    executionType: 'REPS_PER_SIDE',
+  })
   await expectNoHorizontalOverflow(page)
 })

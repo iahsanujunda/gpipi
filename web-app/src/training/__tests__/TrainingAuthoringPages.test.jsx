@@ -133,9 +133,9 @@ describe('training manual authoring flow', () => {
     )
 
     await user.type(screen.getByRole('textbox', { name: /Workout name/ }), 'Full Body 1')
-    await user.click(screen.getByRole('combobox', { name: /Exercise — select or create/ }))
-    await user.click(screen.getByRole('option', { name: 'Goblet squat' }))
-    await user.click(screen.getByRole('combobox', { name: /Execution type — confirm/ }))
+    await user.click(screen.getByRole('button', { name: /Exercise/ }))
+    await user.click(await screen.findByRole('button', { name: 'Goblet squat' }))
+    await user.click(await screen.findByRole('combobox', { name: /Execution type — confirm/ }))
     await user.click(screen.getByRole('option', { name: 'Reps', exact: true }))
     await user.type(screen.getByLabelText('Sets'), '3')
     await user.type(screen.getByLabelText('Reps / time'), '10–12')
@@ -160,6 +160,60 @@ describe('training manual authoring flow', () => {
         })],
       }),
     })
+  })
+
+  it('creates a new exercise from the picker search and requires an exercise for every movement', async () => {
+    const user = userEvent.setup()
+    const create = mutation()
+    mockCreateWorkout.mockReturnValue(create)
+    mockOverview.mockReturnValue({
+      data: {
+        program: { id: 'program-1', name: 'M2', active: true },
+        currentWeekNumber: 1,
+        selectedWeekNumber: 1,
+        availableWeekNumbers: [1],
+        workouts: [],
+      },
+      isPending: false,
+      isError: false,
+    })
+    mockExercises.mockReturnValue({
+      data: [{ id: 'exercise-1', name: 'Goblet squat', demoUrl: null, aliases: ['DB goblet squat'], inActiveProgram: true }],
+      isPending: false,
+      isError: false,
+    })
+
+    renderWithProviders(
+      <Routes>
+        <Route path="training/weeks/:weekNumber/workouts/new" element={<TrainingWorkoutAuthoringPage />} />
+      </Routes>,
+      { route: '/training/weeks/1/workouts/new' },
+    )
+
+    await user.type(screen.getByRole('textbox', { name: /Workout name/ }), 'Full Body 1')
+    await user.click(screen.getByRole('combobox', { name: /Execution type — confirm/ }))
+    await user.click(screen.getByRole('option', { name: 'Reps', exact: true }))
+    await user.click(screen.getAllByRole('button', { name: 'Save Workout' })[0])
+    expect(screen.getByText('Choose an exercise for every movement.')).toBeInTheDocument()
+    expect(create.mutateAsync).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: /Exercise/ }))
+    await user.type(await screen.findByRole('textbox', { name: 'Search exercises' }), 'Front squat')
+    await user.click(screen.getByRole('button', { name: 'Create “Front squat”' }))
+    expect(await screen.findByRole('textbox', { name: /New exercise name/ })).toHaveValue('Front squat')
+    await user.click(screen.getAllByRole('button', { name: 'Save Workout' })[0])
+
+    expect(create.mutateAsync).toHaveBeenCalledWith(expect.objectContaining({
+      workout: expect.objectContaining({
+        groups: [expect.objectContaining({
+          prescriptions: [expect.objectContaining({
+            exerciseId: null,
+            exerciseName: 'Front squat',
+            createExercise: true,
+          })],
+        })],
+      }),
+    }))
   })
 
   it('adds the first workout to the next week after the plan is resolved', async () => {
@@ -193,9 +247,9 @@ describe('training manual authoring flow', () => {
     expect(screen.getByText('Week 5')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Training' })).toHaveAttribute('href', '/training/weeks/4')
     await user.type(screen.getByRole('textbox', { name: /Workout name/ }), 'Full Body 3')
-    await user.click(screen.getByRole('combobox', { name: /Exercise — select or create/ }))
-    await user.click(screen.getByRole('option', { name: 'Goblet squat' }))
-    await user.click(screen.getByRole('combobox', { name: /Execution type — confirm/ }))
+    await user.click(screen.getByRole('button', { name: /Exercise/ }))
+    await user.click(await screen.findByRole('button', { name: 'Goblet squat' }))
+    await user.click(await screen.findByRole('combobox', { name: /Execution type — confirm/ }))
     await user.click(screen.getByRole('option', { name: 'Reps', exact: true }))
     await user.click(screen.getAllByRole('button', { name: 'Save Workout' })[0])
 

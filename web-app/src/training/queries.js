@@ -322,3 +322,27 @@ export function useVerifyTrainingWrite() {
     { method: 'POST' },
   ))
 }
+
+export function usePreviewProgramFromSheet() {
+  return useMutation({
+    mutationFn: (selectionToken) => apiFetch('/api/training/programs/from-sheet/preview', {
+      method: 'POST',
+      body: { selectionToken },
+    }),
+  })
+}
+
+export function useCreateProgramFromSheet() {
+  return useTrainingMutation((request) => apiFetch('/api/training/programs/from-sheet', {
+    method: 'POST',
+    body: request,
+  }))
+}
+
+// The response only names the new import; the import page loads the full record itself.
+export function usePullTrainingWeek() {
+  return useTrainingMutation(({ programId, weekNumber, googleSheetId = null }) => apiFetch(
+    `/api/training/programs/${programId}/pulls`,
+    { method: 'POST', body: { weekNumber, googleSheetId } },
+  ))
+}

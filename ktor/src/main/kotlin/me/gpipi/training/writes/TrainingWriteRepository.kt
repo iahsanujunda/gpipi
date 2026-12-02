@@ -464,6 +464,28 @@ class TrainingWriteRepository(
         )
     }
 
+    /**
+     * Cell addresses that earlier attempts for this session sent to the same Sheet tab, whether
+     * written or cleared. An attempt counts once its batch was called, including uncertain
+     * outcomes, because its values may be in the Sheet.
+     */
+    fun cellsUsedByEarlierSends(
+        sessionId: UUID,
+        spreadsheetId: String,
+        googleSheetId: Long,
+        excludingAttemptId: UUID,
+    ): Set<String> = rows(
+        """
+        select distinct c.cell_address
+        from sheet_write_cell c
+        join sheet_write_movement m on m.id = c.sheet_write_movement_id
+        join sheet_write sw on sw.id = m.sheet_write_id
+        where sw.session_id = ? and sw.spreadsheet_id = ? and sw.target_google_sheet_id = ?
+          and sw.id <> ? and sw.api_called
+        """.trimIndent(),
+        listOf(uuid(sessionId), text(spreadsheetId), long(googleSheetId), uuid(excludingAttemptId)),
+    ) { rs -> rs.getString("cell_address") }.toSet()
+
     fun claimPrepared(attemptId: UUID, now: OffsetDateTime): Boolean = rows(
         """
         update sheet_write set status = 'VALIDATING', status_updated_at = ?

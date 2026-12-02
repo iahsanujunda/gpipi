@@ -581,51 +581,6 @@
           ]
         },
         {
-          "name": "public.expense_funding",
-          "columns": [
-            {
-              "name": "expense_id",
-              "type": "uuid"
-            },
-            {
-              "name": "funded_on",
-              "type": "pg_catalog.date"
-            },
-            {
-              "name": "marked_at",
-              "type": "pg_catalog.timestamptz",
-              "defaultExpr": "now()"
-            },
-            {
-              "name": "marked_by_user_id",
-              "type": "text"
-            }
-          ],
-          "primaryKey": {
-            "name": "expense_funding_pkey",
-            "columns": [
-              "expense_id"
-            ]
-          },
-          "foreignKeys": [
-            {
-              "name": "expense_funding_expense_id_fkey",
-              "targetTable": "public.expense",
-              "references": [
-                {
-                  "sourceColumn": "expense_id",
-                  "targetColumn": "id"
-                }
-              ]
-            }
-          ],
-          "checkConstraints": [
-            {
-              "name": "expense_funding_marker_not_blank"
-            }
-          ]
-        },
-        {
           "name": "public.expense_draft",
           "columns": [
             {
@@ -720,6 +675,51 @@
           "checkConstraints": [
             {
               "name": "expense_draft_status_valid"
+            }
+          ]
+        },
+        {
+          "name": "public.expense_funding",
+          "columns": [
+            {
+              "name": "expense_id",
+              "type": "uuid"
+            },
+            {
+              "name": "funded_on",
+              "type": "pg_catalog.date"
+            },
+            {
+              "name": "marked_at",
+              "type": "pg_catalog.timestamptz",
+              "defaultExpr": "now()"
+            },
+            {
+              "name": "marked_by_user_id",
+              "type": "text"
+            }
+          ],
+          "primaryKey": {
+            "name": "expense_funding_pkey",
+            "columns": [
+              "expense_id"
+            ]
+          },
+          "foreignKeys": [
+            {
+              "name": "expense_funding_expense_id_fkey",
+              "targetTable": "public.expense",
+              "references": [
+                {
+                  "sourceColumn": "expense_id",
+                  "targetColumn": "id"
+                }
+              ]
+            }
+          ],
+          "checkConstraints": [
+            {
+              "name": "expense_funding_marker_not_blank"
             }
           ]
         },
@@ -1419,6 +1419,19 @@
               "name": "replaced_at",
               "type": "pg_catalog.timestamptz",
               "nullable": true
+            },
+            {
+              "name": "sheet_week_numbers",
+              "type": {
+                "kind": "array",
+                "element": "int4"
+              },
+              "defaultExpr": "'{}'::integer[]"
+            },
+            {
+              "name": "sheet_weeks_read_at",
+              "type": "pg_catalog.timestamptz",
+              "nullable": true
             }
           ],
           "primaryKey": {
@@ -1499,6 +1512,72 @@
           "uniqueConstraints": [
             {
               "name": "sheet_prescription_link_sheet_week_id_movement_address_key"
+            }
+          ]
+        },
+        {
+          "name": "public.sheet_tab_link",
+          "columns": [
+            {
+              "name": "sheet_link_id",
+              "type": "uuid"
+            },
+            {
+              "name": "google_sheet_id",
+              "type": "int8"
+            },
+            {
+              "name": "tab_title",
+              "type": "text"
+            },
+            {
+              "name": "decision",
+              "type": "text"
+            },
+            {
+              "name": "workout_id",
+              "type": "uuid",
+              "nullable": true
+            }
+          ],
+          "primaryKey": {
+            "name": "sheet_tab_link_pkey",
+            "columns": [
+              "sheet_link_id",
+              "google_sheet_id"
+            ]
+          },
+          "foreignKeys": [
+            {
+              "name": "sheet_tab_link_sheet_link_id_fkey",
+              "targetTable": "public.sheet_link",
+              "references": [
+                {
+                  "sourceColumn": "sheet_link_id",
+                  "targetColumn": "id"
+                }
+              ]
+            },
+            {
+              "name": "sheet_tab_link_workout_id_fkey",
+              "targetTable": "public.workout",
+              "references": [
+                {
+                  "sourceColumn": "workout_id",
+                  "targetColumn": "id"
+                }
+              ]
+            }
+          ],
+          "checkConstraints": [
+            {
+              "name": "sheet_tab_link_decision_valid"
+            },
+            {
+              "name": "sheet_tab_link_title_not_blank"
+            },
+            {
+              "name": "sheet_tab_link_workout_matches_decision"
             }
           ]
         },

@@ -10,6 +10,8 @@ import me.gpipi.config.dbQuery
 import me.gpipi.training.google.GoogleConnectionService
 import me.gpipi.training.google.TrainingSheetGateway
 import me.gpipi.training.google.proposalsFor
+import me.gpipi.training.google.hasExecutionHeader
+import me.gpipi.training.google.GoogleIntegrationException
 import org.jetbrains.exposed.v1.jdbc.Database
 
 sealed interface TrainingImportResult<out T> {
@@ -65,6 +67,107 @@ class TrainingImportService(
             }.orEmpty().take(500)
             dbQuery(db) { repository.transition(importId, "FAILED", detail, now()) }
             TrainingImportResult.Invalid(detail)
+        }
+    }
+
+    /**
+     * Phase 5 §4.4: pull one week of the program's linked Sheet. Runs the ordinary import with the
+     * stored tab mapping (discover → week → mapping → extract) and stops at review. It stops earlier,
+     * in NEEDS_MAPPING, when a tab with this week has no decision yet or its range is ambiguous —
+     * the member then confirms it on the usual mapping screen. Scoped to one tab for "Pull latest".
+     */
+    suspend fun pull(
+        ownerUserId: String,
+        programId: UUID,
+        request: PullTrainingWeekRequest,
+    ): TrainingImportResult<TrainingPullResponse> {
+        val weekNumber = request.weekNumber
+        if (weekNumber < 1) return TrainingImportResult.Invalid("Week number must be positive.")
+        val sheet = dbQuery(db) { repository.programSheet(ownerUserId, programId) }
+            ?: return if (dbQuery(db) { repository.ownsProgram(ownerUserId, programId) }) {
+                TrainingImportResult.Invalid("This program has no linked Sheet to pull from.")
+            } else {
+                TrainingImportResult.NotFound
+            }
+        if (!sheet.programActive) return TrainingImportResult.Conflict("Make this program active before pulling weeks.")
+        val scope = request.googleSheetId
+        if (scope != null && sheet.tabs[scope]?.include != true) {
+            return TrainingImportResult.Invalid("That workout is not mapped to a tab of the linked Sheet.")
+        }
+        val importId = dbQuery(db) { repository.createReadingImport(ownerUserId, programId, sheet.spreadsheetId, now()) }
+        try {
+            val access = google.accessToken(ownerUserId)
+            val discovery = sheets.discover(access.accessToken, sheet.spreadsheetId)
+            if (discovery.tabs.isEmpty() || discovery.weekNumbers.isEmpty()) {
+                throw IllegalArgumentException("No visible Week or Minggu labels were found in the linked Sheet.")
+            }
+            dbQuery(db) {
+                repository.completeDiscovery(importId, discovery.spreadsheetTitle, discovery.tabs, now())
+                repository.refreshSheetWeeks(sheet.sheetLinkId, discovery.weekNumbers, now())
+            }
+            if (weekNumber !in discovery.weekNumbers) {
+                throw IllegalArgumentException("Week $weekNumber is no longer in the linked Sheet.")
+            }
+            dbQuery(db) { repository.chooseWeek(importId, weekNumber, now()) }
+            val importTabs = dbQuery(db) { repository.tabs(importId) }.associateBy { it.googleSheetId }
+            val proposals = discovery.proposalsFor(weekNumber).associateBy { it.sheetId }
+            val mappings = mutableListOf<ResolvedTabMapping>()
+            val needsMember = mutableListOf<String>()
+            discovery.tabs.sortedBy { it.position }.forEach { tab ->
+                val proposal = proposals.getValue(tab.sheetId)
+                val tabId = importTabs.getValue(tab.sheetId).id
+                val mapped = sheet.tabs[tab.sheetId]
+                val exclude = ResolvedTabMapping(tabId, "EXCLUDE", null, null, null, null, null, null, null)
+                when {
+                    scope != null && scope != tab.sheetId -> mappings += exclude
+                    !proposal.present -> mappings += exclude
+                    mapped == null && !tab.hasExecutionHeader() -> mappings += exclude
+                    mapped == null -> needsMember += tab.title
+                    !mapped.include -> mappings += exclude
+                    proposal.boundaryAmbiguous || proposal.startRow == null || proposal.endRow == null ||
+                        proposal.executionBoundaryColumn == null || proposal.executionHeaderAddress == null ||
+                        proposal.executionHeaderValue == null -> needsMember += tab.title
+                    else -> mappings += ResolvedTabMapping(
+                        tabId = tabId,
+                        decision = "WORKOUT",
+                        targetWorkoutId = mapped.workoutId,
+                        newWorkoutName = null,
+                        startRow = proposal.startRow,
+                        endRow = proposal.endRow,
+                        executionBoundaryColumn = proposal.executionBoundaryColumn,
+                        executionHeaderAddress = proposal.executionHeaderAddress,
+                        executionHeaderValue = proposal.executionHeaderValue,
+                    )
+                }
+            }
+            if (needsMember.isNotEmpty()) {
+                return TrainingImportResult.Ok(
+                    TrainingPullResponse(
+                        importId = importId.toString(),
+                        weekNumber = weekNumber,
+                        state = "NEEDS_MAPPING",
+                        detail = "Confirm ${needsMember.joinToString()} for Week $weekNumber.",
+                    ),
+                )
+            }
+            if (mappings.none { it.decision == "WORKOUT" }) {
+                throw IllegalArgumentException("Week $weekNumber has no mapped workout tab to pull.")
+            }
+            dbQuery(db) { repository.saveMapping(importId, weekNumber, mappings, now()) }
+        } catch (ex: GoogleIntegrationException) {
+            dbQuery(db) { repository.transition(importId, "FAILED", ex.message.orEmpty().take(500), now()) }
+            return TrainingImportResult.Invalid(ex.message.orEmpty())
+        } catch (ex: IllegalArgumentException) {
+            dbQuery(db) { repository.transition(importId, "FAILED", ex.message.orEmpty().take(500), now()) }
+            return TrainingImportResult.Invalid(ex.message.orEmpty())
+        }
+        return when (val extracted = extract(ownerUserId, importId)) {
+            is TrainingImportResult.Ok -> TrainingImportResult.Ok(
+                TrainingPullResponse(importId.toString(), weekNumber, extracted.value.state, null),
+            )
+            is TrainingImportResult.Invalid -> extracted
+            is TrainingImportResult.Conflict -> extracted
+            TrainingImportResult.NotFound -> TrainingImportResult.NotFound
         }
     }
 
@@ -239,6 +342,9 @@ class TrainingImportService(
                     )
                     repository.initializeMatches(week.id, result.draft)
                     repository.proposeExactMatches(ownerUserId, week.id, result.draft)
+                    tab.targetWorkoutId?.let { workoutId ->
+                        repository.preAcceptConfirmedRows(week.id, workoutId, selectedWeek, result.draft)
+                    }
                 }
             }
             dbQuery(db) { repository.transition(importId, "REVIEW", null, now()) }
@@ -284,6 +390,8 @@ class TrainingImportService(
                 }
             }
             reviewedMovements.forEach { movement ->
+                // An undecided movement is saved as undecided; Apply refuses it until it is resolved.
+                if (movement.decision == null) return@forEach
                 if (movement.decision !in setOf("MATCH", "CREATE", "EXCLUDE")) {
                     return TrainingImportResult.Invalid("Resolve every movement as match, create, or exclude.")
                 }
@@ -406,6 +514,13 @@ class TrainingImportService(
                     val draft = week?.extractedDraft?.let {
                         json.decodeFromString(TrainingPrescriptionExtraction.serializer(), it)
                     }
+                    val current = if (draft != null && tab.targetWorkoutId != null && header.selectedWeekNumber != null) {
+                        dbQuery(db) { repository.currentWeekPrescriptions(tab.targetWorkoutId, header.selectedWeekNumber) }
+                    } else {
+                        emptyList()
+                    }
+                    val draftMovements = draft?.groups?.flatMap { it.prescriptions }.orEmpty()
+                    val keptIds = draftMovements.mapNotNull { current.confirmedRow(it)?.prescriptionId }.toSet()
                     TrainingImportTabResponse(
                         importWeekId = week?.id?.toString(),
                         googleSheetId = tab.googleSheetId,
@@ -417,6 +532,10 @@ class TrainingImportService(
                         endRow = week?.endRow,
                         executionBoundaryColumn = week?.executionBoundaryColumn,
                         extractionModel = week?.extractionModel,
+                        previouslyPulled = current.any { it.movementAddress != null },
+                        removed = current.filterNot { it.prescriptionId in keptIds }.map {
+                            RemovedMovementResponse(it.exerciseName, it.fields["sets"], it.fields["reps"])
+                        },
                         groups = draft?.groups?.map { group ->
                             TrainingReviewGroupResponse(
                                 label = group.label,
@@ -424,6 +543,8 @@ class TrainingImportService(
                                 kind = group.kind,
                                 prescriptions = group.prescriptions.map { movement ->
                                     val decision = decisions[movement.movementAddress]
+                                    val confirmed = current.confirmedRow(movement)
+                                    val changes = confirmed?.let { fieldChanges(it, movement) }.orEmpty()
                                     TrainingReviewPrescriptionResponse(
                                         movement = movement.movement,
                                         movementAddress = movement.movementAddress,
@@ -442,6 +563,13 @@ class TrainingImportService(
                                         newExerciseName = decision?.newExerciseName,
                                         executionType = decision?.executionType,
                                         rememberAsAlias = decision?.rememberAsAlias ?: true,
+                                        known = knownMovement(ownerUserId, confirmed, movement),
+                                        change = when {
+                                            confirmed == null -> "NEW"
+                                            changes.isEmpty() -> "UNCHANGED"
+                                            else -> "CHANGED"
+                                        },
+                                        changedFields = changes,
                                     )
                                 },
                             )
@@ -450,6 +578,33 @@ class TrainingImportService(
                 },
             ),
         )
+    }
+
+    private suspend fun knownMovement(
+        ownerUserId: String,
+        confirmed: CurrentWeekPrescription?,
+        movement: ExtractedTrainingPrescription,
+    ): KnownMovementResponse? {
+        if (confirmed != null) {
+            return KnownMovementResponse(confirmed.exerciseId.toString(), confirmed.exerciseName, confirmed.executionType, "SAME_ROW")
+        }
+        return dbQuery(db) {
+            val exerciseId = repository.exactExerciseMatch(ownerUserId, movement.movement) ?: return@dbQuery null
+            val (name, type) = repository.exerciseWithLatestType(ownerUserId, exerciseId) ?: return@dbQuery null
+            type?.let { KnownMovementResponse(exerciseId.toString(), name, it, "NAME") }
+        }
+    }
+
+    private fun fieldChanges(current: CurrentWeekPrescription, movement: ExtractedTrainingPrescription): List<FieldChangeResponse> {
+        fun clean(value: String?) = value?.trim()?.takeIf(String::isNotEmpty)
+        val incoming = mapOf(
+            "sets" to movement.sets, "reps" to movement.reps, "load" to movement.load, "rir" to movement.rir,
+            "tempo" to movement.tempo, "rest" to movement.rest, "note" to movement.note,
+        )
+        return incoming.mapNotNull { (field, after) ->
+            val before = clean(current.fields[field])
+            if (before == clean(after)) null else FieldChangeResponse(field, before, clean(after))
+        }
     }
 
     private fun now(): OffsetDateTime = OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC)

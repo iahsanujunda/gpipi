@@ -39,7 +39,17 @@ class TrainingRepository {
         rows(
             """
             select e.id, e.name, e.demo_url,
-                   coalesce(string_agg(ea.alias, E'\u001f' order by lower(ea.alias)), '') as aliases
+                   coalesce(string_agg(ea.alias, E'\u001f' order by lower(ea.alias)), '') as aliases,
+                   exists (
+                       select 1
+                       from prescription pr
+                       join workout_group wg on wg.id = pr.group_id
+                       join workout_week ww on ww.id = wg.week_id
+                       join workout w on w.id = ww.workout_id
+                       join program p on p.id = w.program_id
+                       where pr.exercise_id = e.id and pr.archived_at is null
+                         and p.owner_user_id = e.owner_user_id and p.active
+                   ) as in_active_program
             from exercise e
             left join exercise_alias ea on ea.exercise_id = e.id and ea.owner_user_id = e.owner_user_id
             where e.owner_user_id = ?
@@ -53,6 +63,7 @@ class TrainingRepository {
                 name = rs.getString("name"),
                 demoUrl = rs.getString("demo_url"),
                 aliases = rs.getString("aliases").takeIf(String::isNotEmpty)?.split('\u001f').orEmpty(),
+                inActiveProgram = rs.getBoolean("in_active_program"),
             )
         }
 
@@ -63,12 +74,38 @@ class TrainingRepository {
             .map(::toProgramRecord)
             .singleOrNull()
 
-    fun programs(ownerUserId: String): List<TrainingProgramRecord> =
-        Program
-            .select(Program.id, Program.name, Program.note, Program.startsOn, Program.active)
-            .where { Program.ownerUserId eq ownerUserId }
-            .orderBy(Program.active to SortOrder.DESC, Program.createdAt to SortOrder.DESC)
-            .map(::toProgramRecord)
+    fun programs(ownerUserId: String): List<TrainingProgramSummaryRecord> =
+        rows(
+            """
+            select p.id, p.name, p.note, p.starts_on, p.active,
+                   min(ww.week_number) as first_week_number,
+                   max(ww.week_number) as last_week_number,
+                   max(s.performed_on) as last_performed_on,
+                   exists (
+                       select 1 from sheet_link sl where sl.program_id = p.id and sl.replaced_at is null
+                   ) as sheet_linked
+            from program p
+            left join workout w on w.program_id = p.id
+            left join workout_week ww on ww.workout_id = w.id
+            left join training_session s on s.week_id = ww.id
+            where p.owner_user_id = ?
+            group by p.id
+            order by p.active desc, p.created_at desc
+            """.trimIndent(),
+            listOf(text(ownerUserId)),
+        ) { rs ->
+            TrainingProgramSummaryRecord(
+                id = rs.getObject("id", UUID::class.java),
+                name = rs.getString("name"),
+                note = rs.getString("note"),
+                startsOn = rs.getObject("starts_on", LocalDate::class.java),
+                active = rs.getBoolean("active"),
+                firstWeekNumber = rs.getInt("first_week_number").takeUnless { rs.wasNull() },
+                lastWeekNumber = rs.getInt("last_week_number").takeUnless { rs.wasNull() },
+                lastPerformedOn = rs.getObject("last_performed_on", LocalDate::class.java),
+                sheetLinked = rs.getBoolean("sheet_linked"),
+            )
+        }
 
     fun activateProgram(ownerUserId: String, programId: UUID, now: OffsetDateTime): Boolean {
         val owns = Program
@@ -149,7 +186,31 @@ class TrainingRepository {
                 s.id as session_id,
                 s.performed_on,
                 s.updated_at,
-                coalesce(active_sets.set_count, 0) as set_count
+                coalesce(active_sets.set_count, 0) as set_count,
+                (
+                    select max(ti.applied_at)
+                    from training_import_week tiw
+                    join training_import_tab tit on tit.id = tiw.import_tab_id
+                    join training_import ti on ti.id = tit.import_id
+                    where tiw.target_week_id = ww.id and ti.state = 'APPLIED'
+                ) as pulled_at,
+                coalesce(
+                    (
+                        select stl.google_sheet_id
+                        from sheet_tab_link stl join sheet_link sl on sl.id = stl.sheet_link_id
+                        where stl.workout_id = w.id and stl.decision = 'WORKOUT' and sl.replaced_at is null
+                        limit 1
+                    ),
+                    (
+                        select swl.google_sheet_id
+                        from sheet_week_link swl
+                        join sheet_link sl on sl.id = swl.sheet_link_id
+                        join workout_week sww on sww.id = swl.week_id
+                        where sww.workout_id = w.id and sl.replaced_at is null
+                        order by sww.week_number desc
+                        limit 1
+                    )
+                ) as sheet_tab_id
             from workout w
             join workout_week ww on ww.workout_id = w.id and ww.week_number = ?
             left join training_session s on s.week_id = ww.id
@@ -177,8 +238,29 @@ class TrainingRepository {
                 performedOn = rs.getObject("performed_on", LocalDate::class.java),
                 setCount = rs.getInt("set_count"),
                 updatedAt = rs.getObject("updated_at", OffsetDateTime::class.java),
+                pulledAt = rs.getObject("pulled_at", OffsetDateTime::class.java),
+                sheetTabId = rs.getLong("sheet_tab_id").takeUnless { rs.wasNull() },
             )
         }
+
+    fun sheetWeekNumbers(programId: UUID): List<Int> = rows(
+        "select unnest(sheet_week_numbers) as week_number from sheet_link where program_id = ? and replaced_at is null order by 1",
+        listOf(uuid(programId)),
+    ) { it.getInt("week_number") }
+
+    fun resolvedWeekNumbers(programId: UUID): List<Int> = rows(
+        """
+        select ww.week_number
+        from workout w
+        join workout_week ww on ww.workout_id = w.id
+        left join training_session s on s.week_id = ww.id and s.status = 'COMPLETED'
+        where w.program_id = ?
+        group by ww.week_number
+        having bool_and(ww.skipped_at is not null or s.id is not null)
+        order by ww.week_number
+        """.trimIndent(),
+        listOf(uuid(programId)),
+    ) { it.getInt("week_number") }
 
     fun prescriptionExecutionType(
         ownerUserId: String,
@@ -251,6 +333,7 @@ class TrainingRepository {
         } else {
             snapshotExercises(header.session.id)
         }
+        val sheetSlots = sheetSetSlots(exerciseRows.map(ExerciseRow::prescriptionId))
         val setsByExercise = header.session?.let { activeSets(it.id) }.orEmpty()
             .groupBy { it.first }
             .mapValues { (_, values) -> values.map { it.second } }
@@ -280,6 +363,7 @@ class TrainingRepository {
                             targetNote = row.targetNote,
                             executionNote = row.executionNote,
                             sets = row.performedExerciseId?.let(setsByExercise::get).orEmpty(),
+                            sheetSetSlots = sheetSlots[row.prescriptionId],
                         )
                     },
                 )
@@ -296,8 +380,35 @@ class TrainingRepository {
             workoutNote = header.workoutNote,
             session = header.session,
             groups = groups,
+            sheet = workoutSheet(header.program.id, header.weekId),
         )
     }
+
+    /** Labelled set columns per prescription, counted from the reps destinations import recorded. */
+    private fun sheetSetSlots(prescriptionIds: List<UUID>): Map<UUID, Int> =
+        prescriptionIds.distinct().mapNotNull { prescriptionId ->
+            rows(
+                """
+                select max((cell ->> 'setNumber')::integer) as slots
+                from sheet_prescription_link spl, jsonb_array_elements(spl.execution_cells) cell
+                where spl.prescription_id = ? and cell ->> 'field' = 'REPS'
+                """.trimIndent(),
+                listOf(uuid(prescriptionId)),
+            ) { rs -> rs.getInt("slots").takeUnless { rs.wasNull() } }
+                .singleOrNull()?.let { prescriptionId to it }
+        }.toMap()
+
+    private fun workoutSheet(programId: UUID, weekId: UUID): WorkoutSheetRecord? = rows(
+        """
+        select sl.spreadsheet_title, swl.tab_title, swl.week_id is not null as imported
+        from sheet_link sl
+        left join sheet_week_link swl on swl.week_id = ? and swl.sheet_link_id = sl.id
+        where sl.program_id = ? and sl.replaced_at is null
+        """.trimIndent(),
+        listOf(uuid(weekId), uuid(programId)),
+    ) { rs ->
+        WorkoutSheetRecord(rs.getString("spreadsheet_title"), rs.getString("tab_title"), rs.getBoolean("imported"))
+    }.singleOrNull()
 
     fun ensureSessionWithSnapshots(
         ownerUserId: String,

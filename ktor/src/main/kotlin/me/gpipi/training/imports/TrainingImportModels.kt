@@ -111,7 +111,8 @@ data class ReviewedTrainingPrescription(
     val tempo: String? = null,
     val note: String? = null,
     val sourceCells: ExtractedSourceCells,
-    val decision: String,
+    /** Null while the member has not decided yet; review saves as decisions are made. */
+    val decision: String? = null,
     val exerciseId: String? = null,
     val newExerciseName: String? = null,
     val executionType: String? = null,
@@ -199,7 +200,30 @@ data class TrainingImportTabResponse(
     val executionBoundaryColumn: Int? = null,
     val extractionModel: String? = null,
     val groups: List<TrainingReviewGroupResponse> = emptyList(),
+    /** True when this workout week already holds rows applied from the Sheet, i.e. this is a re-pull. */
+    val previouslyPulled: Boolean = false,
+    /** What the week has now that Apply will archive because the Sheet no longer has it on that row. */
+    val removed: List<RemovedMovementResponse> = emptyList(),
 )
+
+@Serializable
+data class RemovedMovementResponse(val exerciseName: String, val sets: String? = null, val reps: String? = null)
+
+/**
+ * The exercise and execution type the app is sure of: SAME_ROW when this Sheet row, with the same
+ * movement text, is already linked to a confirmed prescription; NAME for an exact name or alias match
+ * whose type comes from that exercise's latest prescription. Never a fuzzy guess.
+ */
+@Serializable
+data class KnownMovementResponse(
+    val exerciseId: String,
+    val exerciseName: String,
+    val executionType: String,
+    val source: String,
+)
+
+@Serializable
+data class FieldChangeResponse(val field: String, val before: String? = null, val after: String? = null)
 
 @Serializable
 data class TrainingReviewGroupResponse(
@@ -228,4 +252,19 @@ data class TrainingReviewPrescriptionResponse(
     val newExerciseName: String? = null,
     val executionType: String? = null,
     val rememberAsAlias: Boolean = true,
+    val known: KnownMovementResponse? = null,
+    /** NEW, CHANGED, or UNCHANGED relative to the prescription on the same Sheet row now. */
+    val change: String = "NEW",
+    val changedFields: List<FieldChangeResponse> = emptyList(),
+)
+
+@Serializable
+data class PullTrainingWeekRequest(val weekNumber: Int, val googleSheetId: Long? = null)
+
+@Serializable
+data class TrainingPullResponse(
+    val importId: String,
+    val weekNumber: Int,
+    val state: String,
+    val detail: String?,
 )

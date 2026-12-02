@@ -115,7 +115,8 @@ function write(state, overrides = {}) {
         { setNumber: 1, field: 'REPS', address: 'K14', current: '10', proposed: '8', action: 'WRITE' },
         { setNumber: 1, field: 'LOAD', address: 'L14', current: '5', proposed: '7.5', action: 'WRITE' },
         { setNumber: 2, field: 'REPS', address: 'N14', current: '10', proposed: '8', action: 'WRITE' },
-        { setNumber: 3, field: 'REPS', address: 'Q14', current: '10', proposed: null, action: 'CLEAR' },
+        // Set 3 sits after the labelled columns: an earlier write of an extra set is being cleared.
+        { setNumber: 3, field: 'REPS', address: 'Q14', current: '10', proposed: null, action: 'CLEAR', afterLabelledColumns: true },
       ],
     }, {
       sourceMovementKey: holdId,
@@ -246,6 +247,7 @@ test('completed workout writes one chosen Sheet week through correction, exact p
   await expect(page.getByRole('heading', { name: 'Review execution' })).toBeVisible()
   await expect(page.getByText('Q14')).toBeVisible()
   await expect(page.getByText('clear')).toBeVisible()
+  await expect(page.getByText('Set 3 · after the labelled columns')).toBeVisible()
   await expect(page.getByText('App Week 2')).toBeVisible()
   await expect(page.getByText('Sheet Week 5')).toBeVisible()
   await page.getByRole('button', { name: 'Write 6 cells' }).click()

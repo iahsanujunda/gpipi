@@ -12,6 +12,9 @@ const mockPutSet = vi.fn()
 const mockDeleteSet = vi.fn()
 const mockUpdateSession = vi.fn()
 const mockLifecycle = vi.fn()
+const mockPrograms = vi.fn()
+const mockActivate = vi.fn()
+const mockPull = vi.fn()
 
 vi.mock('@/training/queries', () => ({
   useTrainingOverview: (week) => mockUseTrainingOverview(week),
@@ -21,6 +24,9 @@ vi.mock('@/training/queries', () => ({
   useUpdateTrainingSession: () => mockUpdateSession(),
   useTrainingLifecycle: (action) => mockLifecycle(action),
   useTrainingWriteStatus: () => ({ data: { state: 'NOT_WRITTEN' }, isPending: false }),
+  useTrainingPrograms: () => mockPrograms(),
+  useActivateTrainingProgram: () => mockActivate(),
+  usePullTrainingWeek: () => mockPull(),
 }))
 
 function mutation(overrides = {}) {
@@ -74,6 +80,9 @@ describe('training iteration 1 pages', () => {
     mockPutSet.mockReturnValue(mutation())
     mockDeleteSet.mockReturnValue(mutation())
     mockUpdateSession.mockReturnValue(mutation())
+    mockActivate.mockReturnValue(mutation())
+    mockPull.mockReturnValue(mutation())
+    mockPrograms.mockReturnValue({ data: [], isPending: false, isError: false })
   })
 
   it('shows a selected historical week with a one-tap return to current', () => {
@@ -96,7 +105,7 @@ describe('training iteration 1 pages', () => {
 
     expect(screen.getByRole('heading', { name: 'Week 2' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'M1' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Edit M1 program' })).toHaveAttribute('href', '/training/program/program-1')
+    expect(screen.getByRole('button', { name: 'M1 program options' })).toBeInTheDocument()
     expect(screen.queryByText('Program settings')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Current · Week 3' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Review' })).toHaveAttribute(
@@ -104,6 +113,165 @@ describe('training iteration 1 pages', () => {
       '/training/weeks/2/workouts/workout-a',
     )
     expect(screen.queryByRole('button', { name: 'Add workout' })).not.toBeInTheDocument()
+  })
+
+  it('opens program details from the program sheet', async () => {
+    const user = userEvent.setup()
+    mockUseTrainingOverview.mockReturnValue({
+      data: { program, currentWeekNumber: 1, selectedWeekNumber: 1, availableWeekNumbers: [1], workouts: [] },
+      isPending: false,
+      isError: false,
+    })
+
+    renderWithProviders(
+      <Routes>
+        <Route path="training/weeks/:weekNumber" element={<TrainingPage />} />
+        <Route path="training/program/:programId" element={<p>Program details page</p>} />
+      </Routes>,
+      { route: '/training/weeks/1' },
+    )
+
+    await user.click(screen.getByRole('button', { name: 'M1 program options' }))
+    const sheet = await screen.findByRole('dialog')
+    expect(within(sheet).getByRole('heading', { name: 'M1' })).toBeInTheDocument()
+    await user.click(within(sheet).getByRole('button', { name: /Program details/ }))
+
+    expect(await screen.findByText('Program details page')).toBeInTheDocument()
+  })
+
+  it('switches programs from the program list, active first and past programs newest first', async () => {
+    const user = userEvent.setup()
+    const activate = mutation()
+    mockActivate.mockReturnValue(activate)
+    mockUseTrainingOverview.mockReturnValue({
+      data: { program, currentWeekNumber: 1, selectedWeekNumber: 1, availableWeekNumbers: [1], workouts: [] },
+      isPending: false,
+      isError: false,
+    })
+    mockPrograms.mockReturnValue({
+      data: [
+        { ...program, firstWeekNumber: 1, lastWeekNumber: 4, lastPerformedOn: '2026-08-02', sheetLinked: true },
+        { id: 'program-0', name: 'Prenatal', active: false, firstWeekNumber: 1, lastWeekNumber: 1, lastPerformedOn: null, sheetLinked: false },
+      ],
+      isPending: false,
+      isError: false,
+    })
+
+    renderWithProviders(
+      <Routes>
+        <Route path="training/weeks/:weekNumber" element={<TrainingPage />} />
+        <Route path="training" element={<p>Training home</p>} />
+      </Routes>,
+      { route: '/training/weeks/1' },
+    )
+
+    await user.click(screen.getByRole('button', { name: 'M1 program options' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /Switch program/ }))
+
+    const active = screen.getByRole('region', { name: 'Active program' })
+    expect(within(active).getByText('M1')).toBeInTheDocument()
+    expect(within(active).getByText('Weeks 1–4 · last trained 2 Aug')).toBeInTheDocument()
+    expect(within(active).queryByRole('button', { name: /Make .* active/ })).not.toBeInTheDocument()
+    const past = screen.getByRole('region', { name: 'Past programs' })
+    expect(within(past).getByText('Week 1 · no Sheet · not trained yet')).toBeInTheDocument()
+
+    await user.click(within(past).getByRole('button', { name: 'Make Prenatal active' }))
+
+    expect(activate.mutateAsync).toHaveBeenCalledWith('program-0')
+    expect(await screen.findByText('Training home')).toBeInTheDocument()
+  })
+
+  it('shows Sheet weeks in the week strip and pulls an unpulled week into review', async () => {
+    const user = userEvent.setup()
+    const pull = mutation()
+    pull.mutateAsync.mockResolvedValue({ importId: 'import-7', weekNumber: 3, state: 'REVIEW', detail: null })
+    mockPull.mockReturnValue(pull)
+    mockUseTrainingOverview.mockReturnValue({
+      data: {
+        program,
+        currentWeekNumber: null,
+        selectedWeekNumber: 3,
+        availableWeekNumbers: [1, 2],
+        authoredWeekNumbers: [1, 2],
+        resolvedWeekNumbers: [1, 2],
+        sheetWeekNumbers: [1, 2, 3, 4],
+        workouts: [],
+      },
+      isPending: false,
+      isError: false,
+    })
+
+    renderWithProviders(
+      <Routes>
+        <Route path="training/weeks/:weekNumber" element={<TrainingPage />} />
+        <Route path="training/program/import/:importId" element={<p>Import review</p>} />
+      </Routes>,
+      { route: '/training/weeks/3' },
+    )
+
+    const strip = screen.getByRole('navigation', { name: 'Weeks' })
+    expect(within(strip).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Week 1, Done',
+      'Week 2, Done',
+      'Week 3, In Sheet',
+      'Week 4, In Sheet',
+    ])
+    expect(within(strip).getByRole('button', { name: 'Week 3, In Sheet' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('heading', { name: 'Week 3 isn’t in the app yet' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Add your own workout' })).toHaveAttribute('href', '/training/weeks/3/workouts/new')
+
+    await user.click(screen.getByRole('button', { name: 'Pull Week 3 from Sheet' }))
+
+    expect(pull.mutateAsync).toHaveBeenCalledWith({ programId: 'program-1', weekNumber: 3, googleSheetId: null })
+    expect(await screen.findByText('Import review')).toBeInTheDocument()
+  })
+
+  it('pulls the latest version of one not-started workout from its Sheet tab', async () => {
+    const user = userEvent.setup()
+    const pull = mutation()
+    pull.mutateAsync.mockResolvedValue({ importId: 'import-8', weekNumber: 2, state: 'REVIEW', detail: null })
+    mockPull.mockReturnValue(pull)
+    mockUseTrainingOverview.mockReturnValue({
+      data: {
+        program,
+        currentWeekNumber: 2,
+        selectedWeekNumber: 2,
+        availableWeekNumbers: [1, 2],
+        authoredWeekNumbers: [1, 2],
+        resolvedWeekNumbers: [1],
+        sheetWeekNumbers: [1, 2],
+        workouts: [{
+          ...workout,
+          weekId: 'week-2-b',
+          workoutId: 'workout-b',
+          workoutName: 'Full Body 2',
+          status: 'NOT_STARTED',
+          sessionId: null,
+          performedOn: null,
+          setCount: 0,
+          pulledAt: new Date().toISOString(),
+          sheetTabId: 202,
+        }],
+      },
+      isPending: false,
+      isError: false,
+    })
+
+    renderWithProviders(
+      <Routes>
+        <Route path="training/weeks/:weekNumber" element={<TrainingPage />} />
+        <Route path="training/program/import/:importId" element={<p>Import review</p>} />
+      </Routes>,
+      { route: '/training/weeks/2' },
+    )
+
+    expect(screen.getByRole('button', { name: 'Week 2, Current' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByText('Pulled from the Sheet today')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Add workout' })).toHaveAttribute('href', '/training/weeks/2/workouts/new')
+    await user.click(screen.getByRole('button', { name: 'Pull latest' }))
+
+    expect(pull.mutateAsync).toHaveBeenCalledWith({ programId: 'program-1', weekNumber: 2, googleSheetId: 202 })
+    expect(await screen.findByText('Import review')).toBeInTheDocument()
   })
 
   it('offers manual or Sheet authoring only from the current week', async () => {
@@ -226,6 +394,108 @@ describe('training iteration 1 pages', () => {
         note: null,
       },
     })
+  })
+
+  function sheetWorkout({ sets, status = 'IN_PROGRESS' }) {
+    return {
+      data: {
+        program,
+        currentWeekNumber: 2,
+        weekId: 'week-2-a',
+        weekNumber: 2,
+        skipped: false,
+        workoutId: 'workout-a',
+        workoutName: 'Full Body 1',
+        workoutNote: null,
+        session: {
+          id: 'session-a',
+          performedOn: '2026-12-02',
+          status,
+          note: null,
+          updatedAt: '2026-12-02T03:00:00Z',
+          completedAt: null,
+        },
+        sheet: { spreadsheetTitle: 'Running Strength M2', tabTitle: 'Full Body 1', sheetWeekImported: true },
+        groups: [{
+          position: 1,
+          label: 'A',
+          kind: 'STRAIGHT_SET',
+          exercises: [{
+            ...exercise,
+            sheetSetSlots: 3,
+            sets: sets.map((setNumber) => ({
+              id: `set-${setNumber}`, setNumber, reps: 10, durationSeconds: null, load: '45', rir: 2, note: null,
+            })),
+          }],
+        }],
+      },
+      isPending: false,
+      isError: false,
+    }
+  }
+
+  it('notes where a set past the Sheet’s labelled columns will go, and warns when one will not fit', () => {
+    mockUseWorkoutDetail.mockReturnValue(sheetWorkout({ sets: [1, 2, 3] }))
+    const { unmount } = renderWithProviders(
+      <Routes><Route path="training/weeks/:weekNumber/workouts/:workoutId" element={<WorkoutPage />} /></Routes>,
+      { route: '/training/weeks/2/workouts/workout-a' },
+    )
+
+    expect(screen.getByRole('button', { name: 'Log Set 4' })).toBeInTheDocument()
+    expect(screen.getByText('Goes into the unlabelled columns after Set 3 in the Sheet, as you would type it by hand.')).toBeInTheDocument()
+    unmount()
+
+    mockUseWorkoutDetail.mockReturnValue(sheetWorkout({ sets: [1, 2, 3, 4] }))
+    renderWithProviders(
+      <Routes><Route path="training/weeks/:weekNumber/workouts/:workoutId" element={<WorkoutPage />} /></Routes>,
+      { route: '/training/weeks/2/workouts/workout-a' },
+    )
+
+    expect(screen.getByText('Set 5 won’t fit the Sheet. Logging is fine, but the Sheet write will be blocked.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Log Set 5' })).toBeInTheDocument()
+  })
+
+  it('finishes a Sheet-linked workout straight into the Sheet write preview', async () => {
+    const user = userEvent.setup()
+    const finish = mutation()
+    mockLifecycle.mockImplementation((action) => (action === 'finish' ? finish : mutation()))
+    mockUseWorkoutDetail.mockReturnValue(sheetWorkout({ sets: [1, 2] }))
+
+    renderWithProviders(
+      <Routes>
+        <Route path="training/weeks/:weekNumber/workouts/:workoutId" element={<WorkoutPage />} />
+        <Route path="training/weeks/:weekNumber/workouts/:workoutId/write" element={<p>Sheet write</p>} />
+      </Routes>,
+      { route: '/training/weeks/2/workouts/workout-a' },
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Finish workout' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Finish workout' })
+    expect(within(sheet).getByText('1 movement · 2 sets logged')).toBeInTheDocument()
+    expect(within(sheet).getByText('Full Body 1 tab · Sheet Week 2 · from import')).toBeInTheDocument()
+    await user.click(within(sheet).getByRole('button', { name: 'Finish & preview Sheet write' }))
+
+    expect(finish.mutateAsync).toHaveBeenCalledWith('week-2-a')
+    expect(await screen.findByText('Sheet write')).toBeInTheDocument()
+  })
+
+  it('finishes a workout without a linked Sheet directly', async () => {
+    const user = userEvent.setup()
+    const finish = mutation()
+    mockLifecycle.mockImplementation((action) => (action === 'finish' ? finish : mutation()))
+    const unlinked = sheetWorkout({ sets: [1] })
+    delete unlinked.data.sheet
+    mockUseWorkoutDetail.mockReturnValue(unlinked)
+
+    renderWithProviders(
+      <Routes><Route path="training/weeks/:weekNumber/workouts/:workoutId" element={<WorkoutPage />} /></Routes>,
+      { route: '/training/weeks/2/workouts/workout-a' },
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Finish workout' }))
+
+    expect(finish.mutateAsync).toHaveBeenCalledWith('week-2-a')
+    expect(screen.queryByRole('dialog', { name: 'Finish workout' })).not.toBeInTheDocument()
   })
 
   it('renders labelled prescriptions, verbatim cues, and compact demo fallbacks', () => {

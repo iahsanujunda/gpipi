@@ -28,11 +28,25 @@ data class TrainingProgramResponse(
 )
 
 @Serializable
+data class TrainingProgramSummaryResponse(
+    val id: String,
+    val name: String,
+    val note: String?,
+    val startsOn: String?,
+    val active: Boolean,
+    val firstWeekNumber: Int?,
+    val lastWeekNumber: Int?,
+    val lastPerformedOn: String?,
+    val sheetLinked: Boolean,
+)
+
+@Serializable
 data class ExerciseCatalogResponse(
     val id: String,
     val name: String,
     val demoUrl: String?,
     val aliases: List<String>,
+    val inActiveProgram: Boolean,
 )
 
 @Serializable
@@ -45,6 +59,8 @@ data class WeekWorkoutResponse(
     val performedOn: String?,
     val setCount: Int,
     val updatedAt: String?,
+    val pulledAt: String?,
+    val sheetTabId: Long?,
 )
 
 @Serializable
@@ -54,6 +70,9 @@ data class WeekOverviewResponse(
     val selectedWeekNumber: Int,
     val availableWeekNumbers: List<Int>,
     val workouts: List<WeekWorkoutResponse>,
+    val sheetWeekNumbers: List<Int>,
+    val resolvedWeekNumbers: List<Int>,
+    val authoredWeekNumbers: List<Int>,
 )
 
 @Serializable
@@ -88,6 +107,7 @@ data class ExerciseExecutionResponse(
     val targetNote: String?,
     val executionNote: String?,
     val sets: List<PerformedSetResponse>,
+    val sheetSetSlots: Int? = null,
 )
 
 @Serializable
@@ -120,7 +140,11 @@ data class WorkoutDetailResponse(
     val workoutNote: String?,
     val session: SessionResponse?,
     val groups: List<WorkoutGroupResponse>,
+    val sheet: WorkoutSheetResponse? = null,
 )
+
+@Serializable
+data class WorkoutSheetResponse(val spreadsheetTitle: String, val tabTitle: String?, val sheetWeekImported: Boolean)
 
 @Serializable
 data class PutSetRequest(
@@ -411,8 +435,20 @@ private fun TrainingProgramRecord.toResponse() = TrainingProgramResponse(
     id.toString(), name, note, startsOn?.toString(), active,
 )
 
+private fun TrainingProgramSummaryRecord.toResponse() = TrainingProgramSummaryResponse(
+    id = id.toString(),
+    name = name,
+    note = note,
+    startsOn = startsOn?.toString(),
+    active = active,
+    firstWeekNumber = firstWeekNumber,
+    lastWeekNumber = lastWeekNumber,
+    lastPerformedOn = lastPerformedOn?.toString(),
+    sheetLinked = sheetLinked,
+)
+
 private fun ExerciseCatalogRecord.toResponse() = ExerciseCatalogResponse(
-    id.toString(), name, demoUrl, aliases,
+    id.toString(), name, demoUrl, aliases, inActiveProgram,
 )
 
 private fun WeekOverviewRecord.toResponse() = WeekOverviewResponse(
@@ -430,8 +466,13 @@ private fun WeekOverviewRecord.toResponse() = WeekOverviewResponse(
             performedOn = it.performedOn?.toString(),
             setCount = it.setCount,
             updatedAt = it.updatedAt?.toString(),
+            pulledAt = it.pulledAt?.toString(),
+            sheetTabId = it.sheetTabId,
         )
     },
+    sheetWeekNumbers = sheetWeekNumbers,
+    resolvedWeekNumbers = resolvedWeekNumbers,
+    authoredWeekNumbers = authoredWeekNumbers,
 )
 
 private fun WorkoutDetailRecord.toResponse() = WorkoutDetailResponse(
@@ -477,10 +518,12 @@ private fun WorkoutDetailRecord.toResponse() = WorkoutDetailResponse(
                             set.targetReps, set.targetLoad, set.targetRir, set.targetTempo,
                         )
                     },
+                    sheetSetSlots = exercise.sheetSetSlots,
                 )
             },
         )
     },
+    sheet = sheet?.let { WorkoutSheetResponse(it.spreadsheetTitle, it.tabTitle, it.sheetWeekImported) },
 )
 
 private fun CreateProgramRequest.toInput(startsOn: LocalDate?) = ProgramAuthoringInput(

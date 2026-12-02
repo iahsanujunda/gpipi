@@ -118,6 +118,12 @@ fun Route.trainingImportApiRoutes(
             }
         }
 
+        post("/programs/{programId}/pulls") {
+            val actorId = call.importActorId() ?: return@post
+            val programId = call.importUuid("programId") ?: return@post
+            call.respondImport(imports.pull(actorId, programId, call.receive()), HttpStatusCode.Created)
+        }
+
         get("/imports/{importId}") {
             val actorId = call.importActorId() ?: return@get
             val importId = call.importUuid("importId") ?: return@get
@@ -168,6 +174,36 @@ fun Route.trainingImportApiRoutes(
                 TrainingImportResult.NotFound -> call.respond(HttpStatusCode.NotFound, ImportApiError("Training import not found."))
                 is TrainingImportResult.Invalid -> call.respond(HttpStatusCode.BadRequest, ImportApiError(result.message))
                 is TrainingImportResult.Conflict -> call.respond(HttpStatusCode.Conflict, ImportApiError(result.message))
+            }
+        }
+    }
+}
+
+/** Phase 5 §4.2: start a program from its Sheet. Both calls read the chosen Sheet; only create stores anything. */
+fun Route.trainingProgramSheetApiRoutes(
+    google: GoogleConnectionService,
+    programSheets: ProgramFromSheetService,
+) {
+    route("/api/training/programs/from-sheet") {
+        post("/preview") {
+            val actorId = call.importActorId() ?: return@post
+            val request = call.receive<ProgramSheetPreviewRequest>()
+            try {
+                val selected = google.resolveSheetSelection(actorId, request.selectionToken)
+                call.respondImport(programSheets.preview(actorId, selected.spreadsheetId))
+            } catch (ex: GoogleIntegrationException) {
+                call.respond(HttpStatusCode.BadRequest, ImportApiError(ex.message.orEmpty()))
+            }
+        }
+
+        post {
+            val actorId = call.importActorId() ?: return@post
+            val request = call.receive<CreateProgramFromSheetRequest>()
+            try {
+                val selected = google.resolveSheetSelection(actorId, request.selectionToken)
+                call.respondImport(programSheets.create(actorId, selected.spreadsheetId, request), HttpStatusCode.Created)
+            } catch (ex: GoogleIntegrationException) {
+                call.respond(HttpStatusCode.BadRequest, ImportApiError(ex.message.orEmpty()))
             }
         }
     }

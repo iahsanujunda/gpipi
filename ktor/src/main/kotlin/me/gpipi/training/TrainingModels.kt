@@ -13,11 +13,25 @@ data class TrainingProgramRecord(
     val active: Boolean,
 )
 
+/** One row of the program list: the program plus what the member needs to tell blocks apart. */
+data class TrainingProgramSummaryRecord(
+    val id: UUID,
+    val name: String,
+    val note: String?,
+    val startsOn: LocalDate?,
+    val active: Boolean,
+    val firstWeekNumber: Int?,
+    val lastWeekNumber: Int?,
+    val lastPerformedOn: LocalDate?,
+    val sheetLinked: Boolean,
+)
+
 data class ExerciseCatalogRecord(
     val id: UUID,
     val name: String,
     val demoUrl: String?,
     val aliases: List<String>,
+    val inActiveProgram: Boolean,
 )
 
 data class WeekWorkoutRecord(
@@ -30,14 +44,25 @@ data class WeekWorkoutRecord(
     val performedOn: LocalDate?,
     val setCount: Int,
     val updatedAt: OffsetDateTime?,
+    /** When this workout week was last applied from the Sheet; null when authored by hand. */
+    val pulledAt: OffsetDateTime? = null,
+    /** The linked Sheet tab this workout comes from, when there is one. */
+    val sheetTabId: Long? = null,
 )
 
 data class WeekOverviewRecord(
     val program: TrainingProgramRecord,
     val currentWeekNumber: Int?,
     val selectedWeekNumber: Int,
+    /** Authored weeks only; a Sheet week that was never pulled is not authored. */
     val availableWeekNumbers: List<Int>,
     val workouts: List<WeekWorkoutRecord>,
+    /** Week numbers found in the linked Sheet by the latest member-triggered read. */
+    val sheetWeekNumbers: List<Int> = emptyList(),
+    /** Authored weeks whose every workout is completed or skipped. */
+    val resolvedWeekNumbers: List<Int> = emptyList(),
+    /** Weeks with at least one workout; unlike [availableWeekNumbers], never the empty Week 1 projection. */
+    val authoredWeekNumbers: List<Int> = emptyList(),
 )
 
 data class PerformedSetRecord(
@@ -70,6 +95,8 @@ data class ExerciseExecutionRecord(
     val targetNote: String?,
     val executionNote: String?,
     val sets: List<PerformedSetRecord>,
+    /** Labelled set columns on this movement's Sheet row, from import provenance; null when unknown. */
+    val sheetSetSlots: Int? = null,
 )
 
 data class WorkoutGroupExecutionRecord(
@@ -99,7 +126,11 @@ data class WorkoutDetailRecord(
     val workoutNote: String?,
     val session: TrainingSessionRecord?,
     val groups: List<WorkoutGroupExecutionRecord>,
+    /** The program's linked Sheet, and where this week sits in it when it was imported. */
+    val sheet: WorkoutSheetRecord? = null,
 )
+
+data class WorkoutSheetRecord(val spreadsheetTitle: String, val tabTitle: String?, val sheetWeekImported: Boolean)
 
 data class SetInput(
     val reps: Int?,

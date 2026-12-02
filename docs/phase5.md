@@ -207,6 +207,7 @@ Ordering here is driven by **validating the model before building on it**. Every
 | 1 | Private programs + gym execution logging | Replaces the phone-held spreadsheet, and forces the schema to meet two real programs. Zero auth novelty |
 | 2 | Drive-connected block import | Removes transcription. Only tractable after iteration 1, because extraction needs a known target shape |
 | 3 | Write one completed workout back to a chosen Sheet week | Closes the loop with the trainer in the tool they already use. Reuses the Google connection and grid-reading boundary from iteration 2, but performs a fresh destination match so manually authored and imported workouts behave identically |
+| 4 | Program-first flow | Real use showed the trainer sends one Sheet per monthly program and edits weeks up to hours before training. Reorders the same capabilities around that rhythm: a program starts from its Sheet, and weeks are pulled on demand from inside it |
 
 **Three iterations close the loop completely**, which is the whole phase. Prescriptions come in from the trainer's sheet, execution is logged in the gym, execution goes back to the sheet, and the trainer reads it where they already work. Form videos continue to go over group chat, which already works.
 
@@ -240,7 +241,11 @@ The Training navigation item opens a **week-first overview** for the active prog
 
 Program creation is always manual and stores only the program name, optional start date, and optional note. It never imports a Sheet and never creates a workout or prescription. After creation, the member lands on the ordinary week overview with **Week 1** shown as an empty current-week projection. This projection does not require a program-level week row.
 
+> **Amended in [Iteration 4](#iteration-4--program-first-flow).** A program can also be created from a Sheet. That step links the Sheet, records the tab-to-workout mapping and the Sheet's week labels, and creates the named workouts. It still reads no prescription content and creates no week, group, or prescription. The manual form remains for programs without a Sheet. The previous/next week navigator becomes a week strip that also shows Sheet weeks not yet pulled.
+
 The current week shows **Add workout** immediately below the week navigator, whether the week is empty or already has workouts. Pressing it is the only place the member chooses **Create manually** or **Import from Google Sheet**. The choice adds workouts to the active program; it does not create or activate a program. Historical weeks never show Add workout, so browsing history cannot accidentally change workout structure.
+
+> **Amended in [Iteration 4](#iteration-4--program-first-flow).** Add workout stays on every program and opens manual authoring, so the member can add workouts of their own. Sheet content arrives by pulling weeks from the week strip and workout cards, not through Add workout.
 
 Week selection belongs in the route so opening a workout and going back returns to the selected week rather than silently jumping to current. Whenever a past or future authored week is selected, **Current · Week N** returns directly to the derived current week. Browsing a week or opening a workout records no execution.
 
@@ -497,7 +502,7 @@ Training ownership uses the Slack user ID already carried by `UserSession`. Ther
 
 A web form for entering a block: program name, workouts, then an open-ended list of authored weeks, groups, and prescriptions. It never asks for an expected week count. **Copy-forward is essential** — weeks in a block repeat the same movements with adjusted numbers, so "duplicate week 1 into week 2" turns repeated entry into one week plus edits.
 
-Exercise selection is a combobox over the member's existing `exercise` rows and confirmed aliases, with an inline create. This is where canonical identity is enforced. Every prescription requires an explicit `REPS`, `REPS_PER_SIDE`, or `DURATION` execution type; there is no default to silently misclassify a movement.
+Exercise selection is a combobox over the member's existing `exercise` rows and confirmed aliases, with an inline create. This is where canonical identity is enforced. (Iteration 4 replaces the combobox with a searchable bottom-sheet picker; the identity rules are unchanged.) Every prescription requires an explicit `REPS`, `REPS_PER_SIDE`, or `DURATION` execution type; there is no default to silently misclassify a movement.
 
 Removing a prescription deactivates it immediately rather than destroying it. It disappears from future/current training but stays visible through performed-exercise snapshots in execution history. No extra confirmation modal is required. A new trainer-side substitution is simply another ordinary prescription in the affected authored week.
 
@@ -550,9 +555,9 @@ Removing a prescription deactivates it immediately rather than destroying it. It
 - [ ] Group labels render as authored, including finisher/superset parentheticals
 - [ ] A workout with no prescribed RIR column renders without an empty RIR affordance
 - [ ] The gym screen derives "current" as the lowest authored week containing any workout that is neither completed nor skipped — no stored pointer or calendar arithmetic
-- [ ] Creating a program is manual-only and stores program details without importing or creating workouts
+- [ ] ~~Creating a program is manual-only and stores program details without importing or creating workouts~~ → amended in Iteration 4: creating from a Sheet also links it, maps tabs, and creates named workouts, without reading prescriptions
 - [ ] A newly created program opens the ordinary current-week overview as an empty Week 1 projection
-- [ ] Add workout appears directly below week navigation on the current week and offers manual or Google Sheet input
+- [ ] ~~Add workout appears directly below week navigation on the current week and offers manual or Google Sheet input~~ → amended in Iteration 4: Add workout stays and opens manual authoring; Sheet weeks are pulled from the week strip and workout cards
 - [ ] Past weeks never show Add workout; their existing workouts remain reviewable and editable
 - [ ] Skip and restore are explicit, reversible actions; skip is never inferred from later sessions
 - [ ] Logging or explicitly finishing a skipped week restores it automatically; a completed week cannot also be skipped
@@ -567,6 +572,8 @@ Removing a prescription deactivates it immediately rather than destroying it. It
 Select the trainer's Google Sheet, choose exactly one authored week, extract that week into a reviewable draft, and record where every selected cell came from. Other weeks in the sheet remain untouched and absent from app storage.
 
 Approved UI reference: [complete Google Sheet import flow](mockups/training-import-flow.svg). The board begins at the **Add workout** branch inside an existing active program. Program creation is outside the import flow.
+
+> **Amended in [Iteration 4](#iteration-4--program-first-flow).** Import is entered as a **pull** of one week from the program's linked Sheet, using the tab mapping recorded when the program was created. Program creation is still outside the import: no import creates, activates, or deactivates a program. Everything else in this iteration (one week per import, redaction, citation checks, review, provenance, three-way reconciliation, atomic Apply) is unchanged.
 
 ### 2.1 Why this is tractable now, and was not before
 
@@ -623,7 +630,7 @@ Read formatted display values **and their addresses** via the Sheets API — a g
 
 Import confirmation has exactly two member-facing steps:
 
-1. **Choose one week.** Discovery may inspect sheet titles, headers, and layout to list available week numbers, but candidate week data is response-only and discarded after the choice. It runs no prescription extraction and inserts no candidate week, draft, snapshot, or provenance rows.
+1. **Choose one week.** Discovery may inspect sheet titles, headers, and layout to list available week numbers, but candidate week data is response-only and discarded after the choice. It runs no prescription extraction and inserts no candidate week, draft, snapshot, or provenance rows. (Iteration 4 keeps the discovered week **numbers** on the program's Sheet link so unpulled weeks can be shown; ranges and grid content stay transient.)
 2. **Confirm that week's details.** For the chosen week only, confirm tab-to-workout mapping, the proposed row range in each workout tab, and any ambiguous execution boundary. The member can move a start/end row, supply a missed range, or mark that workout as absent for the chosen week. Only these confirmed ranges are persisted and sent to prescription extraction.
 
 Extraction never scans an entire tab and guesses where one week's output should stop. Choosing Week 5 cannot create any persisted representation of Weeks 1–4 or 6 onward.
@@ -1024,6 +1031,8 @@ This is the one part of the import that should feel slow.
 
 ### 2.10 Re-import and three-way reconciliation
 
+> **Amended in [Iteration 4](#iteration-4--program-first-flow).** A pull always takes the Sheet's version of the pulled week. The three-way comparison below still classifies what changed, but only to show it; there is no **Keep local** or conflict choice. Logged sessions are still never touched.
+
 Re-import replaces a prior **draft**, never saved data. For an applied week, reconciliation compares three versions:
 
 ```
@@ -1077,7 +1086,7 @@ Only the final Apply transaction changes domain tables, confirmed aliases, and p
 - [ ] Group labels captured verbatim; `kind` correct for supersets and finishers
 - [ ] Import lifecycle persists `READING → NEEDS_MAPPING → EXTRACTING → REVIEW → APPLIED`, with recoverable `FAILED` and terminal `CANCELLED`
 - [ ] A browser refresh loses no completed mapping, extraction, or review decisions
-- [ ] Import can begin only from **Add workout** on the current week of an existing active program
+- [ ] ~~Import can begin only from **Add workout** on the current week of an existing active program~~ → amended in Iteration 4: a pull begins from the week strip or a workout card of the active, Sheet-linked program
 - [ ] Program name/start/note and program activation are absent from the import draft and review
 - [ ] Cancelling an import leaves the active program and all training-domain rows unchanged
 - [ ] Applying an import creates only the reviewed selected-week workout data inside the program that started it
@@ -1239,7 +1248,14 @@ For every matched snapshotted movement, the server deterministically derives set
 
 Clearing every unused mapped slot is required because the app is authoritative for execution. Writing Sets 1 and 2 while leaving a trainer-copied Set 3 would falsely claim that Set 3 happened. Stable app set numbers map to stable remote slots: deleting Set 1 clears slot 1 and never moves Sets 2 and 3.
 
-If an active set number has no primary destination in the confirmed execution layout, the whole attempt is blocked before preview. The app never inserts columns, truncates execution, or silently omits a movement. Optional fields are written or cleared only where that optional destination exists in the Sheet layout.
+**One extra set may go into the unlabelled columns after the labelled sets.** Trainer templates often have fewer labelled set columns than a movement ends up needing, and the member types the extra set into the unlabelled columns that follow, repeating the same pattern. The write does the same, for exactly one set past the labelled slots, and only when all of these hold:
+
+- At least two sets are labelled, every labelled field (reps, load, RIR) has the same number of columns, the sets are evenly spaced, and each set keeps the same column order. The extra set's columns repeat that pattern once past the last labelled set.
+- Those columns exist in the tab, no merged range touches them in a matched movement row, and no other row of the selected week range holds anything in them.
+
+Unlabelled cells join a movement's projection only when that movement has a set in that extra slot, or an earlier attempt for the same session already sent those cells to the same tab. That second case clears an extra set the member later deleted. Unlabelled cells the app has never written are left untouched, even if the member typed values there by hand. Existing values in written cells are shown in the preview like any other execution cell. The safety checks run again on the final pre-write read, and a failure aborts the attempt as structural drift.
+
+Any other active set number without a destination blocks the whole attempt before preview, naming the reason. The app never inserts columns, truncates execution, or silently omits a movement. Optional fields are written or cleared only where that optional destination exists in the Sheet layout.
 
 The app never modifies prescription cells, group/week headers, formatting, other execution fields, another tab, or another remote week. It uses `UpdateCellsRequest` restricted to `userEnteredValue`, preserving formatting.
 
@@ -1505,7 +1521,9 @@ An execution edit made by the trainer just before the batch may be overwritten; 
 - [ ] Deleted, missing, and never-created set slots clear every available mapped execution field in those slots
 - [ ] A movement with no active sets clears all of its mapped execution slots
 - [ ] Stable set numbers remain stable: deleting Set 1 clears remote slot 1 without shifting Sets 2 and 3
-- [ ] A set beyond the confirmed Sheet layout blocks the complete write; columns are never inserted and execution is never truncated
+- [ ] One set past the labelled slots is written into the unlabelled columns that repeat the labelled pattern, only when the pattern is regular and those columns are present, unmerged in movement rows, and empty in every other row of the week range
+- [ ] Unlabelled cells are cleared only when an earlier sent attempt for the session wrote them; cells the app never wrote are left untouched
+- [ ] Any other set beyond the Sheet layout blocks the complete write; columns are never inserted and execution is never truncated
 - [ ] Prescription cells, headers, formatting, unrelated fields, other tabs, other workouts, and other remote weeks are never modified
 - [ ] Resolved and freshly matched anchors are validated identically: no coordinate is written because of its origin, and resolution never skips validation or human review
 - [ ] Preview persists one immutable `PREPARED` projection with all confirmed mappings and exact typed observed/proposed cell values
@@ -1528,7 +1546,173 @@ An execution edit made by the trainer just before the batch may be overwritten; 
 
 ---
 
-# Iteration 4 — Refinements
+# Iteration 4 — Program-first flow
+
+Iterations 1–3 work, but they are arranged around a week-first idea of training that real use did not bear out. This iteration keeps their rules and reorders the surfaces around how the member actually receives a program.
+
+Approved UI reference: [program-first training flow](mockups/training-program-flow.svg). The board covers the whole journey and tags every screen as **New**, **Changed**, or **Unchanged**. Unchanged screens keep their Iteration 1–3 rules exactly.
+
+### 4.1 What real use showed
+
+- **One Sheet is one monthly program.** The trainer sends a new spreadsheet each month, titled after the program and month (`Weight Loss M1`, `Running Strength M2`). Starting a month is the most important entry point, but today it is hidden: the member creates an empty program by hand, then imports weeks through **Add workout** inside a week.
+- **Weeks change late.** The trainer adjusts upcoming weeks after reading the logged ones, sometimes hours before the gym. Pulling a week must be quick and close to the workout, not a setup step done once.
+- **Names are usually consistent, but not guaranteed.** Nothing may depend on parsing a program or file name.
+- **Sheet templates run out of labelled set columns.** The member types extra sets into the unlabelled columns that follow. The writer already handles one such set ([3.3](#33-full-execution-replacement)); the UI should say so before the write.
+- **Long native pickers do not scale.** The exercise list keeps growing, and a plain select menu with "create new" at the bottom becomes unusable on a phone.
+
+### 4.2 A program starts from its Sheet
+
+The main button's Training page action becomes **New program**. It opens a bottom sheet with the existing app-owned Sheet selector (search, most recently modified first, load more, disconnect). When Google is not connected, the same sheet shows the existing **Connect Google** step and returns to it after consent. **Create without a Sheet** opens the existing manual form.
+
+Choosing a Sheet performs one member-triggered discovery read (tab titles, week labels, and execution headers only) and opens **New program**:
+
+- **Name** is prefilled from the file title and editable.
+- **Workout tabs** lists every tab with an include switch. The proposal carries over the previous program's decision for a tab with the same title (trimmed, case-insensitive), mapping it to a workout of the same name. Other tabs that contain week labels and an execution header are proposed as included; the rest as excluded. The member confirms every tab, as in [2.4](#24-reading-the-sheet).
+
+**Create program** is one transaction: create the program, activate it (deactivating the previous one, as today), create its `sheet_link`, store the tab mapping, create the named workouts, and store the discovered week numbers. It reads and stores no prescription content and creates no week, group, prescription, or exercise.
+
+This is not the new-program import path that existed before (V16, removed in V17). That path created a program as a side effect of importing content. Here, creation is its own explicit step that never extracts anything. **Import still never creates, activates, or deactivates a program.**
+
+```sql
+-- One row per tab of the program's Sheet, decided once at program creation.
+create table sheet_tab_link (
+    sheet_link_id   uuid not null references sheet_link(id) on delete cascade,
+    google_sheet_id bigint not null,   -- stable numeric tab ID
+    tab_title       text not null,     -- display, and carry-over by title to the next program
+    decision        text not null,     -- WORKOUT | EXCLUDE
+    workout_id      uuid references workout(id) on delete restrict,
+    primary key (sheet_link_id, google_sheet_id),
+    check (decision in ('WORKOUT', 'EXCLUDE')),
+    check ((decision = 'WORKOUT') = (workout_id is not null))
+);
+
+-- Week numbers found by the latest member-triggered read; labels only, never ranges or content.
+alter table sheet_link
+    add column sheet_week_numbers  integer[] not null default '{}',
+    add column sheet_weeks_read_at timestamptz;
+```
+
+`sheet_week_numbers` is refreshed by every member-triggered read that already discovers weeks (program creation and pulls). There is still no polling and no read on page load.
+
+### 4.3 The week strip
+
+The previous/next navigator becomes a week strip. It shows every authored week with its state (done or current) and every Sheet week not yet pulled, drawn dashed. Selection stays in the route, and **Current · Week N** stays one tap away.
+
+The derived current week is unchanged: the lowest authored week with an unresolved workout. An unpulled week is not authored, so it is never current and never resolved. When no authored week is unresolved, the strip preselects the lowest unpulled Sheet week as the next step, without storing anything.
+
+Selecting an unpulled week shows **Week N isn't in the app yet** and **Pull Week N from Sheet**. Workout cards keep **Open**, **Review**, and **Skip this workout week**. **Add workout** stays where Iteration 1 put it, for every program, and opens manual authoring for the member's own workouts. A not-started card also shows when its week was last pulled ("Pulled 2 days ago", from the last applied import, with no remote read) and a **Pull latest** action.
+
+The program name heads the page with a **Linked · \<Sheet title\>** chip. The **Edit** link becomes a **⋯** button that opens the program bottom sheet ([4.6](#46-program-sheet-and-program-list)).
+
+### 4.4 Pulling a week
+
+A pull is the Iteration 2 import for one week of the linked Sheet, using the stored tab mapping, so the tab-mapping step is skipped:
+
+- **Scope.** From the week strip, a pull covers every included tab for that week. **Pull latest** on a workout covers that week in that workout's tab only.
+- **Ranges and execution boundary** are detected as in [2.4](#24-reading-the-sheet). The member is stopped only when one is missing or ambiguous; the app still never guesses.
+- **Extraction, redaction, citation checks, provenance, and the atomic Apply** are unchanged.
+- **A pull replaces everything the Sheet owns in that scope.** Every prescription that came from the pulled tabs and week takes the Sheet's values, local edits included. Movements the Sheet no longer has are archived, and new ones are added. There is no **Keep local** choice and no conflict review: the three-way comparison of [2.10](#210-re-import-and-three-way-reconciliation) only labels what changed.
+- **Exercise identity still needs a decision.** Replacing covers prescription content, not identity: a Sheet spelling that matches no exercise or confirmed alias still needs **Match**, **New exercise**, or **Exclude** ([4.5](#45-a-lighter-review)), because guessing it would silently split an exercise's history.
+- **The member's own workouts are untouched.** Workouts added with Add workout are not mapped to a Sheet tab, so no pull changes them.
+- **Re-pulling** an applied week shows only the movements that differ. When nothing differs, the sheet says **Week N matches the Sheet** and the import closes with no domain change.
+- **Started workouts keep their snapshot.** Since `69bf0de` a session's snapshot is frozen when the session is created, and the workout page and set logging both read from it. A pull therefore changes only workouts that have not been started; a started or completed workout keeps the prescription it was started with, and its logged sets are never touched. To train against a late Sheet change, pull before starting.
+- **Pulling a week lower than the current week** keeps the [2.3](#23-explicit-entry-points-all-manual) warning.
+
+Adding a tab to a program's mapping after creation (for example, a workout the trainer adds mid-month) is done from the pull itself: a tab not in the mapping is shown as undecided, and including it creates the workout and its `sheet_tab_link` row in the same Apply.
+
+### 4.5 A lighter review
+
+- **Rows already confirmed arrive decided.** A Sheet row that an earlier Apply linked to a prescription in the same workout week, still naming the same movement (trimmed, case-insensitive), arrives decided as that prescription's exercise and execution type. The member's decision was made at that earlier Apply; if the trainer puts a different movement on the row, it needs a decision again.
+- **Accept all known matches.** One explicit action confirms every movement whose Sheet spelling equals an existing exercise name or confirmed alias (trimmed, case-insensitive). Fuzzy candidates are never included. Each accepted movement records a `MATCH` decision exactly as if confirmed one by one. Its execution type is taken from that exercise's most recently confirmed prescription; a movement without one stays in **Needs a decision**.
+- **Remaining movements** offer the suggested exercise, **New exercise**, and **Search** (the picker in [4.7](#47-exercise-picker)) as chips, and the three execution types as chips. A highlighted proposal is not a decision until the member taps it. The rule that an LLM proposal is never accepted as a default is unchanged.
+- **Prescription fields** show as a read-only summary line; tapping the movement opens the existing editable fields.
+- **Decisions save as they are made.** "Save reviewed week" and "Apply" merge into one **Apply Week N** button, which shows how many decisions are left.
+
+### 4.6 Program sheet and program list
+
+**⋯** opens a bottom sheet with **Program details** (the existing edit form) and **Switch program**.
+
+**Switch program** opens a bottom-sheet program list: the active program first, then past programs newest first. Each row shows the name, whether a Sheet is linked, the authored week range, and the last performed date, with **Make active** (the existing activation rules apply unchanged). A **New program** button at the bottom opens the Sheet picker. The create form loses its "Saved programs" section, which now lives only here. The programs endpoint adds the week range, last performed date, and linked flag.
+
+### 4.7 Exercise picker
+
+The exercise field in manual authoring, and **Search** in import review, open one bottom-sheet picker (a centred dialog from medium widths, like other sheets):
+
+- The search field is focused on open and matches exercise names and confirmed aliases. A row matched by alias shows that spelling.
+- **This program** exercises come first, then **All exercises** A–Z.
+- **Create “\<text\>”** is pinned at the top whenever the text matches no name or alias exactly. Creating still enforces case-insensitive uniqueness ([1.2](#12-schema)).
+
+The exercises endpoint returns each exercise's confirmed aliases.
+
+### 4.8 Finishing and writing back
+
+- **Finish** opens a bottom sheet. For a program with a linked Sheet it offers **Finish & preview Sheet write**, which finishes the session and starts the [3.1](#31-entry-resolved-destination-and-the-selection-fallback) write flow, and **Finish only**. Without a linked Sheet, Finish behaves as today.
+- **Logging a set past the Sheet's labelled set columns** stays allowed. The set editor notes that the set goes into the unlabelled columns after them. The labelled count comes from import provenance (`execution_cells`). Import must therefore recognise the same execution labels as the writer: today it ignores `Time`, `Duration`, and `Durasi`, which would undercount timed movements.
+- **The execution preview marks** cells written after the labelled columns. The preview response carries that flag per cell.
+- **The "Written" confirmation shows the program name.** It currently shows a hard-coded "M1".
+
+All of [Iteration 3](#iteration-3--write-one-completed-workout-to-a-chosen-sheet-week)'s write rules are unchanged.
+
+### 4.9 What stays
+
+- One week per pull; later weeks are never extracted early.
+- Every Sheet read is a member action; no polling and no read on page load.
+- Model output is reviewed before Apply and before any write.
+- A session snapshot is frozen at its first logged action; pulls never rewrite it.
+- At most one active program; activation is reversible.
+- The workout page, set editor rules, completed-workout history, and the write destination, preview, and verification steps.
+
+### 4.10 Decided, and still open
+
+Decided:
+
+- **Add workout stays on every program**, so the member can add workouts of their own alongside the Sheet's.
+- **A pull replaces everything the Sheet owns** in its scope, with no keep-local or conflict choices. Started workouts are protected by their frozen snapshot, so they show no "Sheet changed" notice.
+- **Finish & preview Sheet write is the primary button** in the Finish sheet of a Sheet-linked program; **Finish only** is secondary. Already completed workouts keep **Write to Google Sheet**.
+
+Still open:
+
+- **Browsing a past program.** The program list only offers Make active. Opening a past program read-only is out of scope for now.
+
+### Definition of Done
+
+- [ ] The Training page action is **New program** and opens the Sheet picker in a bottom sheet; Connect Google appears there until connected and returns there after consent
+- [ ] **Create without a Sheet** opens the existing manual form
+- [ ] New program prefills the name from the file title and lists every tab for an explicit include/exclude decision
+- [ ] Tab decisions carry over from the previous program by trimmed, case-insensitive tab title; nothing depends on parsing program or file names
+- [ ] Creating from a Sheet atomically creates and activates the program, links the Sheet, stores the tab mapping and week numbers, and creates the named workouts
+- [ ] Creating from a Sheet reads no prescription content and creates no week, group, prescription, or exercise
+- [ ] No import creates, activates, or deactivates a program
+- [ ] Sheet week numbers persist without ranges or content, and are refreshed only by member-triggered reads
+- [ ] The week strip shows authored weeks with their state and unpulled Sheet weeks distinctly; selection stays route-addressable
+- [ ] An unpulled week is never current and never resolved; with no unresolved authored week, the lowest unpulled Sheet week is preselected
+- [ ] An unpulled week offers **Pull Week N from Sheet**; a not-started workout shows when it was last pulled and offers **Pull latest**
+- [ ] A pull uses the stored tab mapping and skips tab mapping; ambiguous ranges or boundaries still stop for the member
+- [ ] **Pull latest** on a workout extracts only that week in that workout's tab
+- [ ] A pull replaces every prescription from its tabs and week with the Sheet's values, archives movements the Sheet dropped, and adds new ones, with no keep-local or conflict choice
+- [ ] Unknown Sheet spellings still need an explicit exercise decision before Apply
+- [ ] Workouts added with Add workout are never changed by a pull
+- [ ] Add workout stays available on every program and opens manual authoring
+- [ ] Re-pulling shows only differing movements; with no differences it reports a match and changes nothing
+- [ ] A pull never changes a started session's snapshot or logged sets
+- [ ] A tab missing from the mapping is shown undecided in a pull and can be included or excluded there
+- [ ] A re-pulled row still naming the movement it was confirmed as arrives decided with that exercise and type; a row naming a different movement needs a decision again
+- [ ] **Accept all known matches** confirms only exact name or confirmed-alias matches, records ordinary `MATCH` decisions, and takes execution types from the exercise's latest confirmed prescription
+- [ ] No proposal, including an LLM execution-type proposal, becomes a decision without a member action
+- [ ] Review decisions save as made, and one **Apply Week N** shows the remaining decision count
+- [ ] **⋯** opens a bottom sheet with Program details and Switch program
+- [ ] The program list shows the active program first, then past programs newest first, with linked flag, week range, last performed date, and Make active
+- [ ] The create form no longer lists saved programs
+- [ ] The exercise picker is a bottom sheet with focused search over names and aliases, program exercises first, and Create pinned on top when nothing matches exactly
+- [ ] Finish offers **Finish & preview Sheet write** for Sheet-linked programs and behaves as before otherwise
+- [ ] Logging a set past the labelled Sheet columns shows where it will go, and import recognises the same execution labels as the writer
+- [ ] The execution preview marks cells after the labelled columns
+- [ ] The Written confirmation shows the real program name
+- [ ] Every screen tagged New or Changed matches the approved board at phone and wide-screen sizes
+
+---
+
+# Iteration 5 — Refinements
 
 Unspecified until iterations 1–3 are in real use. Candidates:
 

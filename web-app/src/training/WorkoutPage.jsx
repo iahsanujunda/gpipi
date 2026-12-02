@@ -13,6 +13,7 @@ import {
   Typography,
 } from '@mui/material'
 import { Link, useNavigate, useParams } from 'react-router'
+import FinishWorkoutSheet from './FinishWorkoutSheet'
 import { ArrowBackIcon, EditIcon, ExternalLinkIcon, PlayIcon, RemoveIcon, SheetIcon } from '@/app/AppIcons'
 import {
   useDeleteTrainingSet,
@@ -324,6 +325,16 @@ function SetEditor({ exercise, isPending, onDelete, onSave }) {
               value={fields.rir}
             />
           </Box>
+          {exercise.sheetSetSlots > 0 && setNumber === exercise.sheetSetSlots + 1 && (
+            <Alert severity="info" sx={{ py: 0.25 }}>
+              Goes into the unlabelled columns after Set {exercise.sheetSetSlots} in the Sheet, as you would type it by hand.
+            </Alert>
+          )}
+          {exercise.sheetSetSlots > 0 && setNumber > exercise.sheetSetSlots + 1 && (
+            <Alert severity="warning" sx={{ py: 0.25 }}>
+              Set {setNumber} won’t fit the Sheet. Logging is fine, but the Sheet write will be blocked.
+            </Alert>
+          )}
           <TextField
             label="Set note (optional)"
             name="note"
@@ -399,6 +410,7 @@ export default function WorkoutPage() {
   const resume = useTrainingLifecycle('resume')
   const restore = useTrainingLifecycle('restore')
   const [notice, setNotice] = useState(null)
+  const [finishOpen, setFinishOpen] = useState(false)
 
   const sessionId = detail.data?.session?.id
   const writeStatus = useTrainingWriteStatus(sessionId)
@@ -526,7 +538,13 @@ export default function WorkoutPage() {
             Resume workout
           </Button>
         ) : (
-          <Button disabled={pending} onClick={() => run('Workout finished', () => finish.mutateAsync(workout.weekId))} variant="contained">
+          <Button
+            disabled={pending}
+            onClick={() => (workout.sheet
+              ? setFinishOpen(true)
+              : run('Workout finished', () => finish.mutateAsync(workout.weekId)))}
+            variant="contained"
+          >
             Finish workout
           </Button>
         )}
@@ -554,6 +572,28 @@ export default function WorkoutPage() {
           </Paper>
         )}
       </Stack>
+      {workout.sheet && (
+        <FinishWorkoutSheet
+          onClose={() => setFinishOpen(false)}
+          onFinish={async () => {
+            setFinishOpen(false)
+            await run('Workout finished', () => finish.mutateAsync(workout.weekId))
+          }}
+          onFinishAndWrite={async () => {
+            try {
+              await finish.mutateAsync(workout.weekId)
+              setFinishOpen(false)
+              navigate(`/training/weeks/${workout.weekNumber}/workouts/${workout.workoutId}/write`)
+            } catch (error) {
+              setFinishOpen(false)
+              setNotice(error.message)
+            }
+          }}
+          open={finishOpen}
+          pending={finish.isPending}
+          workout={workout}
+        />
+      )}
     </Stack>
   )
 }

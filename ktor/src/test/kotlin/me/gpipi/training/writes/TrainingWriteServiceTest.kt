@@ -218,6 +218,166 @@ class TrainingWriteServiceTest : PersistenceTest() {
         assertEquals(listOf("Full Body WO 1", "Macro Check In"), selection.availableTabs.map { it.title })
     }
 
+    @Test
+    fun `an extra set is written to the unlabelled columns and cleared again after it is deleted`() = runBlocking {
+        val workout = completedWorkout("U-EXTRA-SET", setNumbers = listOf(1, 2, 3))
+
+        val attemptId = workout.reviewedAttempt()
+        val preview = ok(workout.service.prepare(workout.owner, attemptId))
+        assertEquals(9, preview.cellCount)
+        assertEquals(
+            listOf("Q14", "R14", "S14"),
+            preview.preview.single().cells.filter { it.setNumber == 3 }.map { it.address },
+        )
+        assertEquals(
+            listOf(false, false, false, false, false, false, true, true, true),
+            preview.preview.single().cells.sortedBy { it.setNumber }.map { it.afterLabelledColumns },
+        )
+        assertEquals("SUCCEEDED", ok(workout.service.confirm(workout.owner, attemptId)).status)
+        assertEquals(SheetValue("NUMBER", "10"), workout.gateway.value("Q14"))
+        assertEquals(SheetValue("NUMBER", "7.5"), workout.gateway.value("R14"))
+        assertEquals(SheetValue("NUMBER", "2"), workout.gateway.value("S14"))
+
+        workout.training.deleteSet(workout.owner, workout.weekId, workout.prescriptionId, 3)
+        val rewrite = workout.reviewedAttempt()
+        val clearing = ok(workout.service.prepare(workout.owner, rewrite))
+        assertEquals(
+            listOf("CLEAR", "CLEAR", "CLEAR"),
+            clearing.preview.single().cells.filter { it.setNumber == 3 }.map { it.action },
+        )
+        assertEquals("SUCCEEDED", ok(workout.service.confirm(workout.owner, rewrite)).status)
+        assertEquals(null, workout.gateway.value("Q14"))
+        assertEquals(null, workout.gateway.value("R14"))
+        assertEquals(null, workout.gateway.value("S14"))
+    }
+
+    @Test
+    fun `unlabelled cells the app never wrote are left alone`() = runBlocking {
+        val workout = completedWorkout("U-EXTRA-UNTOUCHED", setNumbers = listOf(1, 2))
+        workout.gateway.put("Q14", SheetValue("NUMBER", "11"))
+
+        val attemptId = workout.reviewedAttempt()
+        val preview = ok(workout.service.prepare(workout.owner, attemptId))
+        assertEquals(6, preview.cellCount)
+        assertEquals("SUCCEEDED", ok(workout.service.confirm(workout.owner, attemptId)).status)
+        assertEquals(SheetValue("NUMBER", "11"), workout.gateway.value("Q14"))
+    }
+
+    @Test
+    fun `an extra set is refused when it cannot go into the unlabelled columns safely`() = runBlocking {
+        val occupied = completedWorkout("U-EXTRA-OCCUPIED", setNumbers = listOf(1, 2, 3))
+        occupied.gateway.put("S11", SheetValue("STRING", "Catatan"))
+        val refused = assertIs<TrainingWriteResult.Invalid>(
+            occupied.service.prepare(occupied.owner, occupied.reviewedAttempt()),
+        )
+        assertEquals(
+            "Barbell RDL has Set 3 but Full Body WO 1 only has 2 labelled set slots, and the unlabelled " +
+                "columns Q–S cannot be used: S11 already holds “Catatan”.",
+            refused.message,
+        )
+
+        val tooMany = completedWorkout("U-EXTRA-TOO-MANY", setNumbers = listOf(1, 2, 3, 4))
+        val beyond = assertIs<TrainingWriteResult.Invalid>(
+            tooMany.service.prepare(tooMany.owner, tooMany.reviewedAttempt()),
+        )
+        assertEquals(
+            "Barbell RDL has Set 4 but Full Body WO 1 has 2 labelled set slots, and only one more set can go " +
+                "in the unlabelled columns after them.",
+            beyond.message,
+        )
+        assertEquals(0, occupied.gateway.batchCount + tooMany.gateway.batchCount)
+    }
+
+    @Test
+    fun `a change to the unlabelled columns after preview aborts the write`() = runBlocking {
+        val workout = completedWorkout("U-EXTRA-DRIFT", setNumbers = listOf(1, 2, 3))
+        val attemptId = workout.reviewedAttempt()
+        assertEquals("PREPARED", ok(workout.service.prepare(workout.owner, attemptId)).status)
+
+        workout.gateway.put("R12", SheetValue("STRING", "pakai strap"))
+        val aborted = ok(workout.service.confirm(workout.owner, attemptId))
+
+        assertEquals("DRIFT_ABORTED", aborted.status)
+        assertEquals(
+            "The unlabelled columns Q–S changed: R12 already holds “pakai strap”. Scan the Sheet again.",
+            aborted.detail,
+        )
+        assertEquals(0, workout.gateway.batchCount)
+    }
+
+    private class CompletedWorkout(
+        val owner: String,
+        val training: TrainingService,
+        val service: TrainingWriteService,
+        val gateway: FakeWriteSheetGateway,
+        val sessionId: UUID,
+        val weekId: UUID,
+        val prescriptionId: UUID,
+        val performedExerciseId: UUID,
+    ) {
+        suspend fun reviewedAttempt(): UUID {
+            val started = (service.start(owner, sessionId, "sheet-id-12345") as TrainingWriteResult.Ok).value
+            val attemptId = UUID.fromString(started.id)
+            service.chooseTab(owner, attemptId, "tab-101")
+            service.chooseWeek(owner, attemptId, 5)
+            service.confirmMatches(
+                owner,
+                attemptId,
+                ConfirmTrainingWriteMatchesRequest(
+                    tabKey = "tab-101",
+                    movements = listOf(ConfirmedTrainingWriteMovement(performedExerciseId.toString(), "B14")),
+                ),
+            )
+            return attemptId
+        }
+    }
+
+    private suspend fun completedWorkout(owner: String, setNumbers: List<Int>): CompletedWorkout {
+        val clock = Clock.fixed(Instant.parse("2026-08-13T00:00:00Z"), ZoneOffset.UTC)
+        val training = TrainingService(db, TrainingRepository(), clock)
+        assertIs<ProgramCreateResult.Created>(training.createProgram(owner, programInput()))
+        val workout = found<WeekOverviewRecord>(training.overview(owner, 1)).workouts.single()
+        val movement = found<WorkoutDetailRecord>(training.workoutDetail(owner, 1, workout.workoutId))
+            .groups.single().exercises.single()
+        setNumbers.forEach { set ->
+            training.putSet(owner, workout.weekId, movement.prescriptionId, set, SetInput(7 + set, null, BigDecimal("7.5"), 2, null))
+        }
+        training.finish(owner, workout.weekId)
+        val completed = found<WorkoutDetailRecord>(training.workoutDetail(owner, 1, workout.workoutId))
+        val performedExerciseId = completed.groups.single().exercises.single().performedExerciseId!!
+
+        val gateway = FakeWriteSheetGateway()
+        val google = mockk<GoogleConnectionService>()
+        coEvery { google.accessToken(owner) } returns GoogleTokenResponse("access-token", 3600)
+        val matcher = mockk<TrainingWriteMatchingService>()
+        coEvery { matcher.match(any(), any()) } answers {
+            val source = firstArg<WriteSource>()
+            val candidates = secondArg<List<WriteCandidateTab>>()
+            TrainingWriteMatchResult(
+                WriteMatchPayload(
+                    TRAINING_WRITE_MATCH_CONTRACT_VERSION,
+                    WriteMatchSourceWorkout(source.sessionId.toString(), source.workoutName, source.weekNumber, emptyList()),
+                    emptyList(),
+                ),
+                WriteMatchOutput(
+                    matchedTabKey = candidates.single().key,
+                    movements = listOf(WriteMatchMovementOutput(performedExerciseId.toString(), "B14", "Romanian Deadlift")),
+                ),
+                "provider/write-model",
+            )
+        }
+        return CompletedWorkout(
+            owner = owner,
+            training = training,
+            service = TrainingWriteService(db, TrainingWriteRepository(), google, gateway, matcher, clock),
+            gateway = gateway,
+            sessionId = completed.session!!.id,
+            weekId = workout.weekId,
+            prescriptionId = movement.prescriptionId,
+            performedExerciseId = performedExerciseId,
+        )
+    }
+
     private fun programInput() = ProgramAuthoringInput(
         name = "M1",
         workouts = listOf(
@@ -318,6 +478,12 @@ private class FakeWriteSheetGateway : TrainingSheetGateway {
     }
 
     fun value(address: String) = values[address]?.userEnteredValue
+
+    fun put(address: String, value: SheetValue) {
+        val column = address.takeWhile(Char::isLetter).fold(0) { total, char -> total * 26 + (char - 'A' + 1) }
+        val row = address.dropWhile(Char::isLetter).toInt()
+        values[address] = SheetCell(row, column, address, value.value, value)
+    }
 
     private fun grid() = SheetTabGrid(
         sheetId = 101,

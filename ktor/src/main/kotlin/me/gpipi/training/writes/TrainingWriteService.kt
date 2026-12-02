@@ -336,7 +336,12 @@ class TrainingWriteService(
                 candidate.startRow, candidate.endRow, candidate.executionBoundaryColumn,
             )
             validateAnchors(candidate, movements, grid)
-            val cells = projection(source, movements, candidate, grid)
+            val claimedCells = dbQuery(db) {
+                repository.cellsUsedByEarlierSends(
+                    attempt.sessionId, attempt.spreadsheetId, candidate.googleSheetId, attemptId,
+                )
+            }
+            val cells = projection(source, movements, candidate, grid, claimedCells)
             val projectionHash = projectionHash(source, movements, cells)
             val payloadHash = payloadHash(cells)
             dbQuery(db) { repository.savePrepared(attemptId, cells, projectionHash, payloadHash, now()) }
@@ -395,6 +400,7 @@ class TrainingWriteService(
         }
         try {
             validateAnchors(candidate, movements, prewrite)
+            validateExtraColumns(candidate, movements, cells, prewrite)
         } catch (ex: IllegalArgumentException) {
             dbQuery(db) { repository.transition(attemptId, "DRIFT_ABORTED", ex.message, now()) }
             return get(ownerUserId, attemptId)
@@ -473,6 +479,8 @@ class TrainingWriteService(
         }
         val cells = dbQuery(db) { repository.cells(attemptId) }
         val cellsBySource = cells.groupBy(WriteCellRecord::performedExerciseId)
+        val headedSets = snapshot?.let { selectedCandidate(attempt, it) }
+            ?.let { ExecutionLayout.from(it.executionLayout).headedSets }
         return TrainingWriteResult.Ok(
             TrainingWriteResponse(
                 id = attempt.id.toString(),
@@ -522,6 +530,7 @@ class TrainingWriteService(
                                 current = cell.observedDisplay ?: displayValue(cell.observedValue),
                                 proposed = displayValue(cell.proposedValue),
                                 action = cell.action,
+                                afterLabelledColumns = headedSets != null && cell.setNumber > headedSets,
                             )
                         },
                     )
@@ -760,26 +769,64 @@ class TrainingWriteService(
         )
     }
 
+    /**
+     * The full replacement for every matched movement.
+     *
+     * Labelled set slots are always written or cleared. The one unlabelled set slot after them
+     * (see [ExecutionLayout]) joins a movement's projection only when that movement has a set
+     * there, or an earlier sent write of this session already used those cells. The second case
+     * lets a deleted extra set be cleared, while unlabelled cells the app never wrote stay untouched.
+     */
     private fun projection(
         source: WriteSource,
         movements: List<WriteMovementRecord>,
         candidate: WriteCandidateTab,
         grid: SheetTabGrid,
+        claimedCells: Set<String>,
     ): List<PreparedCell> {
-        val destinations = executionDestinations(candidate.executionLayout)
-        val primarySlots = destinations.filter { it.field == "REPS" }.maxOfOrNull { it.setNumber } ?: 0
-        require(primarySlots > 0) { "No execution set columns were found in ${candidate.title}." }
+        val layout = ExecutionLayout.from(candidate.executionLayout)
+        val headedSets = layout.headedSets
+        require(headedSets > 0) { "No execution set columns were found in ${candidate.title}." }
         val sourceById = source.movements.associateBy(WriteSourceMovement::performedExerciseId)
         val observed = grid.cells.associateBy(SheetCell::address)
-        return movements.sortedBy(WriteMovementRecord::position).flatMap { match ->
+        val ordered = movements.sortedBy(WriteMovementRecord::position)
+        val extraFor = ordered.associateWith { match ->
             val movement = sourceById.getValue(match.performedExerciseId)
-            val activeSets = movement.sets.filterNot(WriteSourceSet::deleted).associateBy(WriteSourceSet::setNumber)
-            val overflow = activeSets.keys.filter { it > primarySlots }
-            require(overflow.isEmpty()) {
-                "${movement.exerciseName} has Set ${overflow.min()} but ${candidate.title} only has $primarySlots execution slots."
+            val activeSets = movement.sets.filterNot(WriteSourceSet::deleted).map(WriteSourceSet::setNumber)
+            val beyond = activeSets.filter { it > layout.extraSetNumber }
+            require(beyond.isEmpty()) {
+                "${movement.exerciseName} has Set ${beyond.min()} but ${candidate.title} has $headedSets labelled " +
+                    "set slots, and only one more set can go in the unlabelled columns after them."
             }
             val row = addressRow(match.sheetMovementAddress)
-            destinations.map { destination ->
+            when {
+                layout.extraSetNumber in activeSets -> ExtraUse.SET
+                layout.extra.orEmpty().any { "${me.gpipi.training.google.columnName(it.column)}$row" in claimedCells } ->
+                    ExtraUse.CLEAR_EARLIER_WRITE
+                else -> null
+            }
+        }
+        extraFor.entries.firstOrNull { it.value != null }?.let { (match, use) ->
+            val problem = layout.extraProblem(grid, candidate.startRow, candidate.endRow, movementRows(movements))
+            if (problem != null) {
+                val name = sourceById.getValue(match.performedExerciseId).exerciseName
+                val columns = layout.extraColumnLabel().ifEmpty { "after the labelled sets" }
+                throw IllegalArgumentException(
+                    if (use == ExtraUse.SET) {
+                        "$name has Set ${layout.extraSetNumber} but ${candidate.title} only has $headedSets labelled " +
+                            "set slots, and the unlabelled columns $columns cannot be used: $problem."
+                    } else {
+                        "$name has an earlier write in unlabelled columns $columns that cannot be cleared safely: $problem."
+                    },
+                )
+            }
+        }
+        return ordered.flatMap { match ->
+            val movement = sourceById.getValue(match.performedExerciseId)
+            val activeSets = movement.sets.filterNot(WriteSourceSet::deleted).associateBy(WriteSourceSet::setNumber)
+            val row = addressRow(match.sheetMovementAddress)
+            val destinations = if (extraFor[match] != null) layout.headed + layout.extra.orEmpty() else layout.headed
+            destinations.sortedWith(compareBy(ExecutionDestination::setNumber, ExecutionDestination::column)).map { destination ->
                 val set = activeSets[destination.setNumber]
                 val value = proposedValue(movement.executionType, set, destination.field)
                 val cellAddress = "${me.gpipi.training.google.columnName(destination.column)}$row"
@@ -801,20 +848,23 @@ class TrainingWriteService(
         }
     }
 
-    private fun executionDestinations(layout: List<WriteExecutionLayoutCell>): List<ExecutionDestination> {
-        val labelledColumns = layout.mapNotNull { cell ->
-            val field = when (cell.label.trim().lowercase()) {
-                    "rep", "reps", "time", "duration", "durasi" -> "REPS"
-                    "load", "kg" -> "LOAD"
-                    "rir" -> "RIR"
-                    else -> null
-                } ?: return@mapNotNull null
-            field to cell.column
-        }.distinct().sortedWith(compareBy<Pair<String, Int>> { it.first }.thenBy { it.second })
-        return labelledColumns.groupBy({ it.first }, { it.second }).flatMap { (field, columns) ->
-            columns.sorted().mapIndexed { index, column -> ExecutionDestination(index + 1, field, column) }
+    /** Re-checks, on a fresh read, the unlabelled columns a prepared preview will write or clear. */
+    private fun validateExtraColumns(
+        candidate: WriteCandidateTab,
+        movements: List<WriteMovementRecord>,
+        cells: List<WriteCellRecord>,
+        grid: SheetTabGrid,
+    ) {
+        val layout = ExecutionLayout.from(candidate.executionLayout)
+        if (cells.none { it.setNumber > layout.headedSets }) return
+        val problem = layout.extraProblem(grid, candidate.startRow, candidate.endRow, movementRows(movements))
+        require(problem == null) {
+            "The unlabelled columns ${layout.extraColumnLabel()} changed: $problem. Scan the Sheet again."
         }
     }
+
+    private fun movementRows(movements: List<WriteMovementRecord>): Set<Int> =
+        movements.map { addressRow(it.sheetMovementAddress) }.toSet()
 
     private fun proposedValue(executionType: String, set: WriteSourceSet?, field: String): SheetValue? {
         if (set == null) return null
@@ -952,4 +1002,4 @@ class TrainingWriteService(
     private fun now(): OffsetDateTime = OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC)
 }
 
-private data class ExecutionDestination(val setNumber: Int, val field: String, val column: Int)
+private enum class ExtraUse { SET, CLEAR_EARLIER_WRITE }

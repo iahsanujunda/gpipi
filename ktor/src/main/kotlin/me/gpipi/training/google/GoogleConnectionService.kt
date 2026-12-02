@@ -12,7 +12,7 @@ private val GOOGLE_WRITE_RETURN_PATH =
     Regex("^/training/weeks/[1-9][0-9]*/workouts/[0-9a-fA-F-]{36}/write$")
 
 private fun allowedGoogleReturnPath(path: String): Boolean =
-    path == "/training/program/import" || GOOGLE_WRITE_RETURN_PATH.matches(path)
+    path == "/training" || path == "/training/program/import" || GOOGLE_WRITE_RETURN_PATH.matches(path)
 
 data class GoogleConnectionStatus(
     val configured: Boolean,

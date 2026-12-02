@@ -12,6 +12,7 @@ import {
 } from '@mui/material'
 import { Link, useNavigate, useParams } from 'react-router'
 import { AddIcon, ArrowBackIcon, RemoveIcon } from '@/app/AppIcons'
+import ExercisePicker, { ExerciseField } from './ExercisePicker'
 import {
   useCreateTrainingWorkout,
   useTrainingExercises,
@@ -19,7 +20,6 @@ import {
 } from './queries'
 
 const emptyPrescription = () => ({
-  exerciseChoice: '',
   exerciseId: null,
   createExercise: false,
   exerciseName: '',
@@ -82,6 +82,7 @@ export default function TrainingWorkoutAuthoringPage() {
   const create = useCreateTrainingWorkout()
   const [error, setError] = useState(null)
   const [workout, setWorkout] = useState({ name: '', note: '', groups: [emptyGroup()] })
+  const [pickerTarget, setPickerTarget] = useState(null)
 
   function updateGroup(groupIndex, transform) {
     setWorkout((current) => ({
@@ -101,25 +102,32 @@ export default function TrainingWorkoutAuthoringPage() {
     }))
   }
 
-  function selectExercise(groupIndex, prescriptionIndex, choice) {
-    const existingId = choice.startsWith('existing:') ? choice.slice('existing:'.length) : null
-    const existing = exercises.data?.find((exercise) => exercise.id === existingId)
+  function chooseExercise(changes) {
+    const { groupIndex, prescriptionIndex } = pickerTarget
     updateGroup(groupIndex, (group) => ({
       ...group,
       prescriptions: replaceAt(group.prescriptions, prescriptionIndex, {
         ...group.prescriptions[prescriptionIndex],
-        exerciseChoice: choice,
-        exerciseId: existing?.id ?? null,
-        createExercise: choice === 'new',
-        exerciseName: existing?.name ?? '',
-        demoUrl: existing?.demoUrl ?? '',
+        ...changes,
       }),
     }))
+    setPickerTarget(null)
   }
+
+  const pickerPrescription = pickerTarget
+    ? workout.groups[pickerTarget.groupIndex]?.prescriptions[pickerTarget.prescriptionIndex]
+    : null
 
   async function submit(event) {
     event.preventDefault()
     setError(null)
+    const missingExercise = workout.groups.some((group) => group.prescriptions.some((prescription) => (
+      !prescription.exerciseId && !prescription.createExercise
+    )))
+    if (missingExercise) {
+      setError('Choose an exercise for every movement.')
+      return
+    }
     try {
       await create.mutateAsync({
         programId: overview.data.program.id,
@@ -247,19 +255,13 @@ export default function TrainingWorkoutAuthoringPage() {
                   )}
                 </Stack>
                 <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '2fr 1fr' }, gap: 1.25 }}>
-                  <TextField
+                  <ExerciseField
                     disabled={exercises.isPending}
-                    label="Exercise — select or create"
-                    onChange={(event) => selectExercise(groupIndex, prescriptionIndex, event.target.value)}
-                    required
-                    select
-                    value={prescription.exerciseChoice}
-                  >
-                    {(exercises.data ?? []).map((item) => (
-                      <MenuItem key={item.id} value={`existing:${item.id}`}>{item.name}</MenuItem>
-                    ))}
-                    <MenuItem value="new">Create a new exercise…</MenuItem>
-                  </TextField>
+                    onClick={() => setPickerTarget({ groupIndex, prescriptionIndex })}
+                    value={prescription.createExercise
+                      ? `New: ${prescription.exerciseName || 'unnamed'}`
+                      : prescription.exerciseName}
+                  />
                   <TextField
                     label="Execution type — confirm"
                     onChange={(event) => updatePrescription(groupIndex, prescriptionIndex, 'executionType', event.target.value)}
@@ -343,6 +345,20 @@ export default function TrainingWorkoutAuthoringPage() {
       <Button disabled={create.isPending} type="submit" variant="contained" size="large" sx={{ alignSelf: { sm: 'flex-end' } }}>
         {create.isPending ? 'Saving…' : 'Save Workout'}
       </Button>
+
+      <ExercisePicker
+        exercises={exercises.data ?? []}
+        onClose={() => setPickerTarget(null)}
+        onCreate={(name) => chooseExercise({ exerciseId: null, createExercise: true, exerciseName: name, demoUrl: '' })}
+        onSelect={(exercise) => chooseExercise({
+          exerciseId: exercise.id,
+          createExercise: false,
+          exerciseName: exercise.name,
+          demoUrl: exercise.demoUrl ?? '',
+        })}
+        open={Boolean(pickerTarget)}
+        selectedExerciseId={pickerPrescription?.exerciseId ?? null}
+      />
     </Stack>
   )
 }

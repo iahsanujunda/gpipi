@@ -1239,7 +1239,14 @@ For every matched snapshotted movement, the server deterministically derives set
 
 Clearing every unused mapped slot is required because the app is authoritative for execution. Writing Sets 1 and 2 while leaving a trainer-copied Set 3 would falsely claim that Set 3 happened. Stable app set numbers map to stable remote slots: deleting Set 1 clears slot 1 and never moves Sets 2 and 3.
 
-If an active set number has no primary destination in the confirmed execution layout, the whole attempt is blocked before preview. The app never inserts columns, truncates execution, or silently omits a movement. Optional fields are written or cleared only where that optional destination exists in the Sheet layout.
+**One extra set may go into the unlabelled columns after the labelled sets.** Trainer templates often have fewer labelled set columns than a movement ends up needing, and the member types the extra set into the unlabelled columns that follow, repeating the same pattern. The write does the same, for exactly one set past the labelled slots, and only when all of these hold:
+
+- At least two sets are labelled, every labelled field (reps, load, RIR) has the same number of columns, the sets are evenly spaced, and each set keeps the same column order. The extra set's columns repeat that pattern once past the last labelled set.
+- Those columns exist in the tab, no merged range touches them in a matched movement row, and no other row of the selected week range holds anything in them.
+
+Unlabelled cells join a movement's projection only when that movement has a set in that extra slot, or an earlier attempt for the same session already sent those cells to the same tab. That second case clears an extra set the member later deleted. Unlabelled cells the app has never written are left untouched, even if the member typed values there by hand. Existing values in written cells are shown in the preview like any other execution cell. The safety checks run again on the final pre-write read, and a failure aborts the attempt as structural drift.
+
+Any other active set number without a destination blocks the whole attempt before preview, naming the reason. The app never inserts columns, truncates execution, or silently omits a movement. Optional fields are written or cleared only where that optional destination exists in the Sheet layout.
 
 The app never modifies prescription cells, group/week headers, formatting, other execution fields, another tab, or another remote week. It uses `UpdateCellsRequest` restricted to `userEnteredValue`, preserving formatting.
 
@@ -1505,7 +1512,9 @@ An execution edit made by the trainer just before the batch may be overwritten; 
 - [ ] Deleted, missing, and never-created set slots clear every available mapped execution field in those slots
 - [ ] A movement with no active sets clears all of its mapped execution slots
 - [ ] Stable set numbers remain stable: deleting Set 1 clears remote slot 1 without shifting Sets 2 and 3
-- [ ] A set beyond the confirmed Sheet layout blocks the complete write; columns are never inserted and execution is never truncated
+- [ ] One set past the labelled slots is written into the unlabelled columns that repeat the labelled pattern, only when the pattern is regular and those columns are present, unmerged in movement rows, and empty in every other row of the week range
+- [ ] Unlabelled cells are cleared only when an earlier sent attempt for the session wrote them; cells the app never wrote are left untouched
+- [ ] Any other set beyond the Sheet layout blocks the complete write; columns are never inserted and execution is never truncated
 - [ ] Prescription cells, headers, formatting, unrelated fields, other tabs, other workouts, and other remote weeks are never modified
 - [ ] Resolved and freshly matched anchors are validated identically: no coordinate is written because of its origin, and resolution never skips validation or human review
 - [ ] Preview persists one immutable `PREPARED` projection with all confirmed mappings and exact typed observed/proposed cell values

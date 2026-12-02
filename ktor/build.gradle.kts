@@ -35,6 +35,7 @@ dependencies {
     implementation(ktorLibs.server.core)
     implementation(ktorLibs.server.netty)
     implementation(ktorLibs.server.statusPages)
+    implementation(ktorLibs.server.bodyLimit)
     implementation(libs.logback.classic)
     implementation(ktorLibs.client.core)
     implementation(ktorLibs.client.cio)

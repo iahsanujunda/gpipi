@@ -31,6 +31,27 @@ class SlackRoutesTest {
     }
 
     @Test
+    fun `a body over 1 MB is refused with 413 before the signature is even read`() = testApplication {
+        bootWithSecret()
+        val oversized = "x".repeat((me.gpipi.MAX_REQUEST_BODY_BYTES + 1).toInt())
+        val res = client.post("/slack/events") {
+            header("X-Slack-Request-Timestamp", Instant.now().epochSecond.toString())
+            header("X-Slack-Signature", "v0=not-checked")
+            setBody(oversized)
+        }
+        assertEquals(HttpStatusCode.PayloadTooLarge, res.status)
+    }
+
+    @Test
+    fun `a body just under 1 MB still reaches the signature check`() = testApplication {
+        bootWithSecret()
+        val res = client.post("/slack/events") {
+            setBody("x".repeat((me.gpipi.MAX_REQUEST_BODY_BYTES - 1).toInt()))
+        }
+        assertEquals(HttpStatusCode.Unauthorized, res.status)
+    }
+
+    @Test
     fun `signed url_verification echoes the challenge`() = testApplication {
         bootWithSecret()
         // The exact handshake Slack sends when you set the Request URL.

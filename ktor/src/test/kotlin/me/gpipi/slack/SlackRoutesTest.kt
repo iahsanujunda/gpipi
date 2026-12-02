@@ -7,6 +7,10 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import io.ktor.http.content.OutgoingContent
+import io.ktor.utils.io.ByteWriteChannel
+import io.ktor.utils.io.writeFully
+import me.gpipi.MAX_REQUEST_BODY_BYTES
 import me.gpipi.support.configureWithTestDb
 import java.time.Instant
 import kotlin.test.Test
@@ -38,6 +42,30 @@ class SlackRoutesTest {
             header("X-Slack-Request-Timestamp", Instant.now().epochSecond.toString())
             header("X-Slack-Signature", "v0=not-checked")
             setBody(oversized)
+        }
+        assertEquals(HttpStatusCode.PayloadTooLarge, res.status)
+    }
+
+    @Test
+    fun `a body over 1 MB streamed in pieces without Content-Length is refused with 413`() = testApplication {
+        bootWithSecret()
+        // An attacker can omit Content-Length and stream chunks, so the cap must count bytes as
+        // they arrive rather than trust a declared length.
+        val chunk = ByteArray(64 * 1024) { 'x'.code.toByte() }
+        val chunks = (MAX_REQUEST_BODY_BYTES / chunk.size + 2).toInt()
+        val streamed = object : OutgoingContent.WriteChannelContent() {
+            override val contentLength: Long? = null
+            override suspend fun writeTo(channel: ByteWriteChannel) {
+                repeat(chunks) {
+                    channel.writeFully(chunk)
+                    channel.flush()
+                }
+            }
+        }
+        val res = client.post("/slack/events") {
+            header("X-Slack-Request-Timestamp", Instant.now().epochSecond.toString())
+            header("X-Slack-Signature", "v0=not-checked")
+            setBody(streamed)
         }
         assertEquals(HttpStatusCode.PayloadTooLarge, res.status)
     }

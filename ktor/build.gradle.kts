@@ -4,7 +4,7 @@ buildscript {
     repositories { mavenCentral() }
     dependencies {
         classpath("org.testcontainers:testcontainers-postgresql:2.0.5")
-        classpath("org.postgresql:postgresql:42.7.12")
+        classpath("org.postgresql:postgresql:42.7.14")
     }
 }
 
@@ -35,6 +35,7 @@ dependencies {
     implementation(ktorLibs.server.core)
     implementation(ktorLibs.server.netty)
     implementation(ktorLibs.server.statusPages)
+    implementation(ktorLibs.server.bodyLimit)
     implementation(libs.logback.classic)
     implementation(ktorLibs.client.core)
     implementation(ktorLibs.client.cio)
@@ -51,7 +52,12 @@ dependencies {
     implementation("de.quati:kotlin-util:2.0.0")   // generated code needs this
     implementation("org.flywaydb:flyway-core:12.10.0")
     implementation("org.flywaydb:flyway-database-postgresql:12.10.0")
-    implementation("org.postgresql:postgresql:42.7.12")
+    implementation("org.postgresql:postgresql:42.7.14")
+    constraints {
+        // Flyway brings Jackson 3 in; 3.1.4 has a denial-of-service advisory fixed in 3.1.8.
+        implementation("tools.jackson.core:jackson-core:3.1.8")
+        implementation("tools.jackson.core:jackson-databind:3.1.8")
+    }
     implementation("com.zaxxer:HikariCP:7.1.0")
     implementation("com.sksamuel.aedile:aedile-core:3.0.4")
 
@@ -136,6 +142,7 @@ pgen {
             addTable("public", "sheet_week_link")
             addTable("public", "sheet_prescription_link")
             addTable("public", "sheet_tab_link")
+            addTable("public", "household_member")
         }
         columnTypeMappings {
             add(

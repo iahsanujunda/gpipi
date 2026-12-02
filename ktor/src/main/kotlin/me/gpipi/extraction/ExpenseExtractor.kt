@@ -6,6 +6,8 @@ data class ExpenseMessage(
     val body: String,     // text after the bot mention
     val senderId: String,
     val slackTs: String,
+    /** The household display name the model sees as the sender (household_member.display_name). */
+    val senderName: String? = null,
 )
 
 /**

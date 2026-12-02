@@ -1,5 +1,8 @@
 package me.gpipi.slack
 
+import me.gpipi.support.captureLogs
+import me.gpipi.support.insertHouseholdMember
+import me.gpipi.household.HouseholdMemberRepository
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.ktor.client.request.header
@@ -44,6 +47,11 @@ import org.jetbrains.exposed.v1.jdbc.selectAll
  * handler with the selected category.
  */
 class SlackInteractionRoutesTest : PersistenceTest() {
+    // The bot only acts for household members (migration V23).
+    @org.junit.jupiter.api.BeforeEach fun seedMembers() {
+        listOf("U1", "U-clicker", "U-buyer", "U-undo").forEach { insertHouseholdMember(it, it) }
+    }
+
 
     private val secret = "test-signing-secret"
 
@@ -57,8 +65,10 @@ class SlackInteractionRoutesTest : PersistenceTest() {
         categoryId: String = UUID.randomUUID().toString(),
         categoryName: String = "Monthly Groceries",
         responseUrl: String = "https://hooks.slack.test/response",
+        userId: String = "U1",
     ) = """
         {"type":"block_actions",
+         "user":{"id":"$userId"},
          "response_url":"$responseUrl",
          "actions":[{"type":"button","action_id":"confirm_expense","value":"$draftId"}],
          "state":{"values":{"expense_confirm":{"category_select":{"selected_option":{
@@ -126,6 +136,7 @@ class SlackInteractionRoutesTest : PersistenceTest() {
             eventRepo = CategorizationEventRepository(),
             shoppingService = ShoppingService(db, ShoppingRepository()),
             slack = slack,
+            members = HouseholdMemberRepository(),
         )
 
     private suspend fun ApplicationTestBuilder.postSigned(body: String): HttpStatusCode {
@@ -165,6 +176,7 @@ class SlackInteractionRoutesTest : PersistenceTest() {
             eventRepo = CategorizationEventRepository(),
             shoppingService = ShoppingService(db, ShoppingRepository()),
             slack = slack,
+            members = HouseholdMemberRepository(),
         )
 
         application {
@@ -190,11 +202,35 @@ class SlackInteractionRoutesTest : PersistenceTest() {
     }
 
     @Test
+    fun `a signed confirm from someone who is not a household member does nothing`() = testApplication {
+        val inboundId = givenInbound()
+        val predicted = givenCategory("Convenience Store")
+        val draftId = givenDraft(inboundId, predicted)
+        val slack = mockk<SlackClient>(relaxUnitFun = true)
+        application {
+            routing { slackInteractionRoutes(secret, shoppingHandler(slack)) }
+        }
+        val body = formBody(
+            confirmPayload(draftId = draftId.toString(), categoryId = predicted.toString(), userId = "U-GUEST"),
+        )
+
+        val logs = captureLogs(SlackInteractionHandler::class.java) {
+            runBlocking { assertEquals(HttpStatusCode.OK, postSigned(body)) }
+            // Slack still gets its 3-second ack, but nothing is recorded or answered.
+            Thread.sleep(500)
+        }
+        coVerify(exactly = 0) { slack.replaceCard(any(), any()) }
+        assertEquals(0L, query { Expense.selectAll().count() })
+        assertEquals(1, logs.count { "U-GUEST" in it && "not a household member" in it })
+    }
+
+    @Test
     fun `signed dropdown change interaction acks 200 and is ignored`() = testApplication {
         bootWithSecret()
         // A bare category_select change (no confirm_expense action) still POSTs here.
         val payload = """
             {"type":"block_actions",
+             "user":{"id":"U1"},
              "actions":[{"type":"static_select","action_id":"category_select"}],
              "state":{"values":{"expense_confirm":{"category_select":{"selected_option":{"value":"${UUID.randomUUID()}"}}}}}}
         """.trimIndent()
@@ -213,6 +249,7 @@ class SlackInteractionRoutesTest : PersistenceTest() {
             }
             val payload = """
                 {"type":"block_actions",
+                 "user":{"id":"U1"},
                  "response_url":"https://hooks.slack.test/response",
                  "actions":[{"type":"button","action_id":"cancel_expense","value":"$draftId"}]}
             """.trimIndent()

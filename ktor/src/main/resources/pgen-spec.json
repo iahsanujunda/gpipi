@@ -802,6 +802,38 @@
           ]
         },
         {
+          "name": "public.household_member",
+          "columns": [
+            {
+              "name": "slack_user_id",
+              "type": "text"
+            },
+            {
+              "name": "display_name",
+              "type": "text"
+            },
+            {
+              "name": "created_at",
+              "type": "pg_catalog.timestamptz",
+              "defaultExpr": "now()"
+            }
+          ],
+          "primaryKey": {
+            "name": "household_member_pkey",
+            "columns": [
+              "slack_user_id"
+            ]
+          },
+          "checkConstraints": [
+            {
+              "name": "household_member_display_name_not_blank"
+            },
+            {
+              "name": "household_member_user_id_not_blank"
+            }
+          ]
+        },
+        {
           "name": "public.inbound_message",
           "columns": [
             {

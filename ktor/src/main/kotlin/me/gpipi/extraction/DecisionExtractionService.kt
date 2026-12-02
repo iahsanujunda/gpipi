@@ -52,7 +52,6 @@ class DecisionExtractionService(
     private val activeCategories: ActiveCategoryReader,
     private val eventRepo: CategorizationEventRepository,
     private val client: OpenRouterDecisionsClient,
-    private val senderNames: Map<String, String>,
     private val fallback: ExpenseExtractor,
 ) : ExpenseExtractor {
     override suspend fun extract(message: ExpenseMessage): ExtractionResult {
@@ -75,7 +74,7 @@ class DecisionExtractionService(
 
     internal fun buildState(message: ExpenseMessage, past: List<PastExpense>): JsonObject = buildJsonObject {
         put("message", message.body)
-        senderNames[message.senderId]?.let { put("sender", it) }
+        message.senderName?.let { put("sender", it) }
         message.slackTs.substringBefore('.').toLongOrNull()?.let { seconds ->
             put("sent_at", "${SENT_AT.format(Instant.ofEpochSecond(seconds).atZone(JAPAN))} (Japan time)")
         }
@@ -161,15 +160,6 @@ class DecisionExtractionService(
         put("type", "choice")
         put("instructions", instructions)
         putJsonObject("criteria") { criteria.forEach { (option, description) -> put(option, description) } }
-    }
-
-    companion object {
-        /** `SLACK_SENDER_NAMES`: `U123=Panda;U456=Mira`. Unlisted senders are sent without a name. */
-        fun parseSenderNames(raw: String): Map<String, String> =
-            raw.split(';')
-                .map { it.split('=', limit = 2).map(String::trim) }
-                .filter { it.size == 2 && it.all(String::isNotEmpty) }
-                .associate { (id, name) -> id to name }
     }
 }
 

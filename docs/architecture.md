@@ -52,9 +52,11 @@ The deployment is intentionally single-tenant: one application and one database 
 Slack user IDs are the application identity. The two ingress doors establish that identity differently:
 
 ```text
-Slack request  → verified Slack signature → event.user
+Slack request  → verified Slack signature → event.user → household_member row
 Browser request → one-time Slack-brokered nonce → signed UserSession cookie → session.userId
 ```
+
+Only household members use the bot. A Slack user without a `household_member` row (a guest or Slack Connect partner in a shared channel) is ignored: their mentions are not stored or answered, their card clicks do nothing, and so they can neither log expenses nor mint a web login link. Rows are managed by hand in the SQL editor, never from Slack or the web app; `display_name` is the sender name the expense model sees.
 
 Data ownership then splits by domain:
 
@@ -109,13 +111,15 @@ Repositories are plain classes that run inside caller-owned transactions. Servic
 | --- | --- | --- |
 | `GET /health` | Public | Dependency-free process liveness |
 | `GET /health/ready` | Public | PostgreSQL readiness via `SELECT 1` |
-| `POST /slack/events` | Slack raw-body HMAC + five-minute replay window | App mentions and URL verification |
-| `POST /slack/interactions` | Slack raw-body HMAC + five-minute replay window | Expense and shopping Block Kit actions |
+| `POST /slack/events` | Slack raw-body HMAC + five-minute replay window; sender must be a household member | App mentions and URL verification |
+| `POST /slack/interactions` | Slack raw-body HMAC + five-minute replay window; clicker must be a household member | Expense and shopping Block Kit actions |
 | `POST /api/auth/redeem` | Exact configured browser `Origin` + single-use nonce | Establish browser session |
 | `GET /api/auth/session` | Signed session cookie | Session inspection |
 | `POST /api/auth/logout` | Signed session cookie + exact configured browser `Origin` | Session termination |
 | Remaining `/api/**` | Signed session cookie; exact `Origin` on unsafe methods | Finance, shopping, and training APIs |
 | `POST /dev/extract` | Registered only when `APP_ENV=DEV` | Local extraction diagnostic |
+
+Every request body is capped at 1 MB before any route reads it (`RequestLimits.kt`, Ktor `RequestBodyLimit`); a larger body gets `413`. The cap counts bytes as they arrive, so a body streamed in chunks without `Content-Length` is refused the same way. It exists because the Slack routes must buffer the whole raw body before they can check its signature, so without it anyone could make the app buffer an unbounded unauthenticated body.
 
 Slack verification is route-local so it does not accidentally protect browser or health routes. Browser origin validation is independent of CORS: CORS controls transport permission, while exact `Origin` comparison is the CSRF defense for cookie-authenticated writes.
 
@@ -125,7 +129,7 @@ Slack verification is route-local so it does not accidentally protect browser or
 
 The Slack event route verifies the raw request, handles the one-time URL challenge, acknowledges retry-marked deliveries without processing, and returns `200` before database or external calls. Work continues in an application-scoped coroutine with request and event IDs preserved in logging MDC.
 
-`SlackEventHandler` accepts only complete `app_mention` messages, inserts `inbound_message` with `event_id` as a unique idempotency key, and chooses the first matching deterministic command:
+`SlackEventHandler` accepts only complete `app_mention` messages from household members; a mention from anyone else is logged with the sender's Slack user ID and dropped before anything is stored (see *Letting someone use the bot*). It then inserts `inbound_message` with `event_id` as a unique idempotency key, carries the member's `display_name` with the message, and chooses the first matching deterministic command:
 
 | Match | Command | Domain |
 | --- | --- | --- |
@@ -147,7 +151,7 @@ Matching does no I/O. Commands own their dependencies; the dispatcher owns captu
 
 The model proposes `amount`, JPY currency, merchant, category, confidence, and an optional verbatim note. It receives only active, Slack-loggable categories. `OPENROUTER_EXPENSE_EXTRACTOR` selects one of two extractors behind `ExpenseExtractor`:
 
-- `decisions` (default): `DecisionExtractionService` sends one request to a Decisions model (`OPENROUTER_DECISION_MODEL`, Jev by default). Category is a choice among the active categories. Amount, merchant, and note are choices among numbers and word spans found in the message, so the model cannot invent a value. The note is what was bought or paid for; a yes/no question gates it, a note made only of category-name words is dropped, and when the merchant and note are the same words the note keeps them. The request also carries the sender's name (`SLACK_SENDER_NAMES`), the time sent in Japan time, and the sender's last 40 confirmed messages with their final categories. A message with no written number, or a failed Decisions call, goes to the chat extractor.
+- `decisions` (default): `DecisionExtractionService` sends one request to a Decisions model (`OPENROUTER_DECISION_MODEL`, Jev by default). Category is a choice among the active categories. Amount, merchant, and note are choices among numbers and word spans found in the message, so the model cannot invent a value. The note is what was bought or paid for; a yes/no question gates it, a note made only of category-name words is dropped, and when the merchant and note are the same words the note keeps them. The request also carries the sender's household display name (`household_member.display_name`), the time sent in Japan time, and the sender's last 40 confirmed messages with their final categories. A message with no written number, or a failed Decisions call, goes to the chat extractor.
 - `chat`: `ExtractionService` builds the prompt and JSON Schema from the same category snapshot, with category as a strict enum.
 
 `scripts/categorization-probe` replays confirmed messages against candidate models and settings before a switch.
@@ -316,12 +320,13 @@ Schema changes follow this sequence:
 
 | Domain | Tables |
 | --- | --- |
+| Household | `household_member` (hand-managed allowlist and display names) |
 | Slack/expense | `inbound_message`, `expense_draft`, `expense`, `categorization_event` |
 | Browser auth | `auth_nonce` |
 | Budgets/wallets | `category`, `account`, `money_movement`, `budget_carry_forward` |
 | Shopping | `shopping_add_draft`, `shopping_add_draft_item`, `shopping_item`, `shopping_mutation`, `shopping_mutation_item` |
 | Training execution | `exercise`, `exercise_alias`, `program`, `workout`, `workout_week`, `workout_group`, `prescription`, `training_session`, `performed_exercise`, `performed_set` |
-| Google/import | `google_credential`, `google_oauth_state`, `training_import`, `training_import_tab`, `training_import_week`, `training_import_exercise_match`, `sheet_link`, `sheet_week_link`, `sheet_prescription_link` |
+| Google/import | `google_credential`, `google_oauth_state`, `training_import`, `training_import_tab`, `training_import_week`, `training_import_exercise_match`, `sheet_link`, `sheet_tab_link`, `sheet_week_link`, `sheet_prescription_link` |
 | Sheet write-back | `sheet_write`, `sheet_write_movement`, `sheet_write_cell` |
 
 ### Transaction discipline
@@ -358,13 +363,16 @@ The system does **not** provide end-to-end exactly once delivery. Slack is ackno
 ## Security and privacy
 
 - Secrets come from local `.env` or Fly secrets and are never embedded in the image or repository.
-- Slack requests use raw-body HMAC verification and a replay window.
+- Slack requests use raw-body HMAC verification and a replay window, and only household members (`household_member`) can use the bot; guests and Slack Connect partners in shared channels are ignored.
+- Request bodies are capped at 1 MB, including chunked bodies without `Content-Length`.
+- The app talks to PostgreSQL only over JDBC as the table owner. Supabase's Data API defaults are revoked for `anon` and `authenticated` (migration V22), so a table created later does not become readable through the project's anon key.
 - Browser sessions are signed, `HttpOnly`, `SameSite=Lax`, and `Secure` in production.
 - Unsafe `/api` requests require an exact trusted `Origin` even when CORS permits the transport.
 - Raw login nonces are never stored; Google credentials are encrypted before storage.
 - Raw Slack text and spreadsheet content are sent to configured third-party processors.
 - There is no implemented TTL/redaction job for `inbound_message.text`.
-- The single-household deployment and private Slack workspace are part of the authorization model.
+- The single-household deployment, the private Slack workspace, and the `household_member` allowlist are part of the authorization model.
+- Dependabot opens weekly update PRs for the backend's Gradle dependencies and the web app's npm packages.
 
 ## Operations and observability
 
@@ -376,6 +384,24 @@ Health semantics are split:
 
 - `/health` proves that the process can answer HTTP without touching dependencies;
 - `/health/ready` proves PostgreSQL reachability and returns `503` on failure.
+
+### Letting someone use the bot
+
+When someone says the bot ignored them, find their Slack user ID in the logs and add a row. Every ignored mention or card click logs one line containing `not a household member` and the ID:
+
+```sh
+fly logs --app gpipi-bot --no-tail | grep "not a household member"
+```
+
+```sql
+insert into household_member (slack_user_id, display_name) values ('U0123ABCD', 'Mira');
+```
+
+`display_name` is the sender name the expense model sees. Rows are added and removed only in the Supabase SQL editor.
+
+### Deploying
+
+Deploy only from a clean, pushed `main` (`make deploy`). On Nov 6 a deploy from an uncommitted working tree put two migrations and a security pass into production that existed nowhere in git; the next deploy from `main` then collided on migration V22 and would have removed that work. Fly's blue-green rollout refuses a machine whose startup (including Flyway validation) fails, so production stays on the previous release.
 
 Production uses Gradle `installDist`, not a shaded jar, because separate Flyway dependency jars must retain their service-loader registrations. The multi-stage Docker build uses JDK/JRE 21 and needs no live database when compiling from committed `pgen-spec.json`.
 
@@ -397,7 +423,7 @@ cd web-app && npm run test:e2e
 
 These are current facts, not automatically approved roadmap items:
 
-- no multi-household tenancy key or workspace allowlist;
+- no multi-household tenancy key; membership is one hand-managed `household_member` allowlist;
 - no durable Slack inbox/outbox or recovery worker;
 - no raw-message retention job;
 - no merchant-hint feedback table or confidence-based auto-record path;

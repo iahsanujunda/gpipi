@@ -1,0 +1,11 @@
+# Weekly dependency update PRs for the backend (Gradle, ktor/) and the web app (npm, web-app/).
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /ktor
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /web-app
+    schedule:
+      interval: weekly

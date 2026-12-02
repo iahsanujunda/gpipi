@@ -245,7 +245,7 @@ Program creation is always manual and stores only the program name, optional sta
 
 The current week shows **Add workout** immediately below the week navigator, whether the week is empty or already has workouts. Pressing it is the only place the member chooses **Create manually** or **Import from Google Sheet**. The choice adds workouts to the active program; it does not create or activate a program. Historical weeks never show Add workout, so browsing history cannot accidentally change workout structure.
 
-> **Amended in [Iteration 4](#iteration-4--program-first-flow).** For a program linked to a Sheet, weeks are pulled from the week strip and from workout cards instead of from Add workout.
+> **Amended in [Iteration 4](#iteration-4--program-first-flow).** Add workout stays on every program and opens manual authoring, so the member can add workouts of their own. Sheet content arrives by pulling weeks from the week strip and workout cards, not through Add workout.
 
 Week selection belongs in the route so opening a workout and going back returns to the selected week rather than silently jumping to current. Whenever a past or future authored week is selected, **Current · Week N** returns directly to the derived current week. Browsing a week or opening a workout records no execution.
 
@@ -557,7 +557,7 @@ Removing a prescription deactivates it immediately rather than destroying it. It
 - [ ] The gym screen derives "current" as the lowest authored week containing any workout that is neither completed nor skipped — no stored pointer or calendar arithmetic
 - [ ] ~~Creating a program is manual-only and stores program details without importing or creating workouts~~ → amended in Iteration 4: creating from a Sheet also links it, maps tabs, and creates named workouts, without reading prescriptions
 - [ ] A newly created program opens the ordinary current-week overview as an empty Week 1 projection
-- [ ] ~~Add workout appears directly below week navigation on the current week and offers manual or Google Sheet input~~ → amended in Iteration 4: Sheet-linked programs pull weeks from the week strip and workout cards
+- [ ] ~~Add workout appears directly below week navigation on the current week and offers manual or Google Sheet input~~ → amended in Iteration 4: Add workout stays and opens manual authoring; Sheet weeks are pulled from the week strip and workout cards
 - [ ] Past weeks never show Add workout; their existing workouts remain reviewable and editable
 - [ ] Skip and restore are explicit, reversible actions; skip is never inferred from later sessions
 - [ ] Logging or explicitly finishing a skipped week restores it automatically; a completed week cannot also be skipped
@@ -1030,6 +1030,8 @@ When the member confirms that a new source spelling is an existing exercise, sto
 This is the one part of the import that should feel slow.
 
 ### 2.10 Re-import and three-way reconciliation
+
+> **Amended in [Iteration 4](#iteration-4--program-first-flow).** A pull always takes the Sheet's version of the pulled week. The three-way comparison below still classifies what changed, but only to show it; there is no **Keep local** or conflict choice. Logged sessions are still never touched.
 
 Re-import replaces a prior **draft**, never saved data. For an applied week, reconciliation compares three versions:
 
@@ -1598,7 +1600,7 @@ The previous/next navigator becomes a week strip. It shows every authored week w
 
 The derived current week is unchanged: the lowest authored week with an unresolved workout. An unpulled week is not authored, so it is never current and never resolved. When no authored week is unresolved, the strip preselects the lowest unpulled Sheet week as the next step, without storing anything.
 
-Selecting an unpulled week shows **Week N isn't in the app yet** and **Pull Week N from Sheet**. Workout cards keep **Open**, **Review**, and **Skip this workout week**. A not-started card also shows when its week was last pulled ("Pulled 2 days ago", from the last applied import, with no remote read) and a **Pull latest** action.
+Selecting an unpulled week shows **Week N isn't in the app yet** and **Pull Week N from Sheet**. Workout cards keep **Open**, **Review**, and **Skip this workout week**. **Add workout** stays where Iteration 1 put it, for every program, and opens manual authoring for the member's own workouts. A not-started card also shows when its week was last pulled ("Pulled 2 days ago", from the last applied import, with no remote read) and a **Pull latest** action.
 
 The program name heads the page with a **Linked · \<Sheet title\>** chip. The **Edit** link becomes a **⋯** button that opens the program bottom sheet ([4.6](#46-program-sheet-and-program-list)).
 
@@ -1608,9 +1610,12 @@ A pull is the Iteration 2 import for one week of the linked Sheet, using the sto
 
 - **Scope.** From the week strip, a pull covers every included tab for that week. **Pull latest** on a workout covers that week in that workout's tab only.
 - **Ranges and execution boundary** are detected as in [2.4](#24-reading-the-sheet). The member is stopped only when one is missing or ambiguous; the app still never guesses.
-- **Extraction, redaction, citation checks, provenance, three-way reconciliation, and the atomic Apply** are unchanged.
-- **Re-pulling** an applied week shows only the movements that differ, as reconciliation already classifies them. When nothing differs, the sheet says **Week N matches the Sheet** and the import closes with no domain change.
-- **Started workouts keep their snapshot.** Since `69bf0de` the session snapshot is frozen when the session is created, so a pull updates the program but never the prescription a started workout is logged against.
+- **Extraction, redaction, citation checks, provenance, and the atomic Apply** are unchanged.
+- **A pull replaces everything the Sheet owns in that scope.** Every prescription that came from the pulled tabs and week takes the Sheet's values, local edits included. Movements the Sheet no longer has are archived, and new ones are added. There is no **Keep local** choice and no conflict review: the three-way comparison of [2.10](#210-re-import-and-three-way-reconciliation) only labels what changed.
+- **Exercise identity still needs a decision.** Replacing covers prescription content, not identity: a Sheet spelling that matches no exercise or confirmed alias still needs **Match**, **New exercise**, or **Exclude** ([4.5](#45-a-lighter-review)), because guessing it would silently split an exercise's history.
+- **The member's own workouts are untouched.** Workouts added with Add workout are not mapped to a Sheet tab, so no pull changes them.
+- **Re-pulling** an applied week shows only the movements that differ. When nothing differs, the sheet says **Week N matches the Sheet** and the import closes with no domain change.
+- **Started workouts keep their snapshot.** Since `69bf0de` a session's snapshot is frozen when the session is created, and the workout page and set logging both read from it. A pull therefore changes only workouts that have not been started; a started or completed workout keeps the prescription it was started with, and its logged sets are never touched. To train against a late Sheet change, pull before starting.
 - **Pulling a week lower than the current week** keeps the [2.3](#23-explicit-entry-points-all-manual) warning.
 
 Adding a tab to a program's mapping after creation (for example, a workout the trainer adds mid-month) is done from the pull itself: a tab not in the mapping is shown as undecided, and including it creates the workout and its `sheet_tab_link` row in the same Apply.
@@ -1656,10 +1661,15 @@ All of [Iteration 3](#iteration-3--write-one-completed-workout-to-a-chosen-sheet
 - At most one active program; activation is reversible.
 - The workout page, set editor rules, completed-workout history, and the write destination, preview, and verification steps.
 
-### 4.10 Open questions
+### 4.10 Decided, and still open
 
-- **Add workout on Sheet-linked programs.** Proposed: show Add workout only on programs without a linked Sheet.
-- **Pull after starting.** Should a started workout show "Sheet changed after you started" when a later pull changed its movements?
+Decided:
+
+- **Add workout stays on every program**, so the member can add workouts of their own alongside the Sheet's.
+- **A pull replaces everything the Sheet owns** in its scope, with no keep-local or conflict choices. Started workouts are protected by their frozen snapshot, so they show no "Sheet changed" notice.
+
+Still open:
+
 - **Finish shortcut.** Should **Finish & preview Sheet write** be the default button, or stay one tap behind Finish?
 - **Browsing a past program.** The program list only offers Make active. Opening a past program read-only is out of scope for now.
 
@@ -1678,8 +1688,12 @@ All of [Iteration 3](#iteration-3--write-one-completed-workout-to-a-chosen-sheet
 - [ ] An unpulled week offers **Pull Week N from Sheet**; a not-started workout shows when it was last pulled and offers **Pull latest**
 - [ ] A pull uses the stored tab mapping and skips tab mapping; ambiguous ranges or boundaries still stop for the member
 - [ ] **Pull latest** on a workout extracts only that week in that workout's tab
+- [ ] A pull replaces every prescription from its tabs and week with the Sheet's values, archives movements the Sheet dropped, and adds new ones, with no keep-local or conflict choice
+- [ ] Unknown Sheet spellings still need an explicit exercise decision before Apply
+- [ ] Workouts added with Add workout are never changed by a pull
+- [ ] Add workout stays available on every program and opens manual authoring
 - [ ] Re-pulling shows only differing movements; with no differences it reports a match and changes nothing
-- [ ] A pull never changes a started session's snapshot
+- [ ] A pull never changes a started session's snapshot or logged sets
 - [ ] A tab missing from the mapping is shown undecided in a pull and can be included or excluded there
 - [ ] **Accept all known matches** confirms only exact name or confirmed-alias matches, records ordinary `MATCH` decisions, and takes execution types from the exercise's latest confirmed prescription
 - [ ] No proposal, including an LLM execution-type proposal, becomes a decision without a member action

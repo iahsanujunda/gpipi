@@ -28,7 +28,13 @@ class LogExpenseCommand(
     ): SlackCommandOutcome {
         val result = try {
             extractor.extract(
-                ExpenseMessage(text = msg.text, body = msg.body, senderId = msg.userId, slackTs = msg.ts),
+                ExpenseMessage(
+                    text = msg.text,
+                    body = msg.body,
+                    senderId = msg.userId,
+                    slackTs = msg.ts,
+                    senderName = msg.senderName,
+                ),
             )
         } catch (ex: ExtractionException) {
             logExpenseLog.error("Expense extraction failed", ex)

@@ -2,6 +2,7 @@ package me.gpipi.slack
 
 import kotlinx.coroutines.CancellationException
 import me.gpipi.config.dbQuery
+import me.gpipi.household.HouseholdMemberRepository
 import me.gpipi.inbound.InboundRepository
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.slf4j.LoggerFactory
@@ -11,11 +12,19 @@ private val slackEventLog = LoggerFactory.getLogger(SlackEventHandler::class.jav
 class SlackEventHandler(
     private val db: Database,
     private val inboundRepo: InboundRepository,
+    private val members: HouseholdMemberRepository,
     private val commands: List<SlackCommand>,
     private val default: SlackCommand,
 ) {
     suspend fun handle(payload: SlackEnvelope) {
-        val msg = SlackMessage.from(payload) ?: return
+        val mention = SlackMessage.from(payload) ?: return
+        // Only household members use the bot. Anyone else in a shared channel (a guest or a
+        // Slack Connect partner) is ignored: not stored, not answered, and given no login link.
+        val member = dbQuery(db) { members.find(mention.userId) } ?: run {
+            slackEventLog.info("Ignoring a Slack mention from a user who is not a household member")
+            return
+        }
+        val msg = mention.copy(senderName = member.displayName)
 
         val msgId = dbQuery(db) {
             inboundRepo.captureOrSkip(

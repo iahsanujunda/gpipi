@@ -52,9 +52,13 @@ The deployment is intentionally single-tenant: one application and one database 
 Slack user IDs are the application identity. The two ingress doors establish that identity differently:
 
 ```text
-Slack request  → verified Slack signature → event.user
+Slack request  → verified Slack signature → event.user → household_member row
 Browser request → one-time Slack-brokered nonce → signed UserSession cookie → session.userId
 ```
+
+Only household members use the bot. A Slack user without a `household_member` row (a guest or Slack Connect partner in a shared channel) is ignored: their mentions are not stored or answered, their card clicks do nothing, and so they can neither log expenses nor mint a web login link. Rows are managed by hand in the SQL editor, never from Slack or the web app; `display_name` is the sender name the expense model sees.
+
+Every request body is capped at 1 MB (`RequestLimits.kt`), because the Slack routes must buffer the raw body before they can check its signature.
 
 Data ownership then splits by domain:
 
@@ -147,7 +151,7 @@ Matching does no I/O. Commands own their dependencies; the dispatcher owns captu
 
 The model proposes `amount`, JPY currency, merchant, category, confidence, and an optional verbatim note. It receives only active, Slack-loggable categories. `OPENROUTER_EXPENSE_EXTRACTOR` selects one of two extractors behind `ExpenseExtractor`:
 
-- `decisions` (default): `DecisionExtractionService` sends one request to a Decisions model (`OPENROUTER_DECISION_MODEL`, Jev by default). Category is a choice among the active categories. Amount, merchant, and note are choices among numbers and word spans found in the message, so the model cannot invent a value. The note is what was bought or paid for; a yes/no question gates it, a note made only of category-name words is dropped, and when the merchant and note are the same words the note keeps them. The request also carries the sender's name (`SLACK_SENDER_NAMES`), the time sent in Japan time, and the sender's last 40 confirmed messages with their final categories. A message with no written number, or a failed Decisions call, goes to the chat extractor.
+- `decisions` (default): `DecisionExtractionService` sends one request to a Decisions model (`OPENROUTER_DECISION_MODEL`, Jev by default). Category is a choice among the active categories. Amount, merchant, and note are choices among numbers and word spans found in the message, so the model cannot invent a value. The note is what was bought or paid for; a yes/no question gates it, a note made only of category-name words is dropped, and when the merchant and note are the same words the note keeps them. The request also carries the sender's household display name (`household_member.display_name`), the time sent in Japan time, and the sender's last 40 confirmed messages with their final categories. A message with no written number, or a failed Decisions call, goes to the chat extractor.
 - `chat`: `ExtractionService` builds the prompt and JSON Schema from the same category snapshot, with category as a strict enum.
 
 `scripts/categorization-probe` replays confirmed messages against candidate models and settings before a switch.
@@ -397,7 +401,7 @@ cd web-app && npm run test:e2e
 
 These are current facts, not automatically approved roadmap items:
 
-- no multi-household tenancy key or workspace allowlist;
+- no multi-household tenancy key; membership is one hand-managed `household_member` allowlist;
 - no durable Slack inbox/outbox or recovery worker;
 - no raw-message retention job;
 - no merchant-hint feedback table or confidence-based auto-record path;

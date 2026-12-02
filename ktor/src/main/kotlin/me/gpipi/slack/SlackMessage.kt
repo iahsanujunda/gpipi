@@ -7,6 +7,8 @@ data class SlackMessage(
     val ts: String,
     val text: String,
     val body: String,
+    /** The sender's household display name, set once the sender is known to be a member. */
+    val senderName: String? = null,
 ) {
     companion object {
         fun from(payload: SlackEnvelope): SlackMessage? {

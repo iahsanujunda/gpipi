@@ -142,6 +142,7 @@ pgen {
             addTable("public", "sheet_week_link")
             addTable("public", "sheet_prescription_link")
             addTable("public", "sheet_tab_link")
+            addTable("public", "household_member")
         }
         columnTypeMappings {
             add(

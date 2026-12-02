@@ -1,5 +1,7 @@
 package me.gpipi.slack
 
+import me.gpipi.support.insertHouseholdMember
+import me.gpipi.household.HouseholdMemberRepository
 import io.mockk.coEvery
 import io.mockk.mockk
 import java.util.UUID
@@ -33,6 +35,9 @@ private class PendingDefaultCommand : SlackCommand {
 }
 
 class ShoppingCommandRoutingTest : PersistenceTest() {
+    // The bot only acts for household members (migration V23).
+    @org.junit.jupiter.api.BeforeEach fun seedMember() = insertHouseholdMember("U1", "Mira")
+
     private val extractionService = mockk<ShoppingExtractionService>()
     private val slack = mockk<SlackClient>(relaxUnitFun = true)
     private val repository = ShoppingRepository()
@@ -40,6 +45,7 @@ class ShoppingCommandRoutingTest : PersistenceTest() {
     private val handler = SlackEventHandler(
         db = db,
         inboundRepo = InboundRepository(),
+        members = HouseholdMemberRepository(),
         commands = listOf(
             ShoppingAddCommand(db, extractionService, repository, slack),
             ShoppingShowCommand(ShoppingService(db, repository), slack),

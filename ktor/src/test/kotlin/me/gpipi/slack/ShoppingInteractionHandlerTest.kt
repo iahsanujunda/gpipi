@@ -1,5 +1,6 @@
 package me.gpipi.slack
 
+import me.gpipi.household.HouseholdMemberRepository
 import io.mockk.coVerify
 import io.mockk.mockk
 import java.util.UUID
@@ -34,6 +35,7 @@ class ShoppingInteractionHandlerTest : PersistenceTest() {
         eventRepo = CategorizationEventRepository(),
         shoppingService = shoppingService,
         slack = slack,
+        members = HouseholdMemberRepository(),
     )
     private val responseUrl = "https://hooks.slack.test/shopping"
 

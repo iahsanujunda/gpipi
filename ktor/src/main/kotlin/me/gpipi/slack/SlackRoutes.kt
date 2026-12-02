@@ -82,6 +82,7 @@ fun Route.slackInteractionRoutes(signingSecret: String, handler: SlackInteractio
                 val payloadJson = URLDecoder.decode(raw.removePrefix("payload="), UTF_8)
                 val interaction = json.decodeFromString<Interaction>(payloadJson)
                 if (interaction.type != "block_actions") return@launch
+                if (!handler.isMember(interaction.user?.id)) return@launch
 
                 val action = interaction.actions.firstOrNull() ?: return@launch
                 when (action.actionId) {

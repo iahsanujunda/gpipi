@@ -46,16 +46,18 @@ class DecisionExtractionServiceTest : PersistenceTest() {
         activeCategories = ActiveCategoryCatalog(db, CategoryRepository()),
         eventRepo = eventRepo,
         client = client,
-        senderNames = mapOf("U1" to "Mira"),
         fallback = fallback,
     )
 
-    private fun message(body: String, senderId: String = "U1") = ExpenseMessage(
-        text = "<@BOT> $body",
-        body = body,
-        senderId = senderId,
-        slackTs = "1751700000.000100",
-    )
+    // The Slack handler sets senderName from household_member.display_name; U1 is "Mira".
+    private fun message(body: String, senderId: String = "U1", senderName: String? = "Mira".takeIf { senderId == "U1" }) =
+        ExpenseMessage(
+            text = "<@BOT> $body",
+            body = body,
+            senderId = senderId,
+            slackTs = "1751700000.000100",
+            senderName = senderName,
+        )
 
     private fun seedCategory(name: String, description: String = "desc for $name"): UUID = query {
         insertTestCategory(name = name, description = description)
@@ -96,14 +98,6 @@ class DecisionExtractionServiceTest : PersistenceTest() {
 
         assertEquals(listOf("1500", "300"), candidates.amounts)
         assertEquals(listOf("famima"), candidates.spans)
-    }
-
-    @Test
-    fun `parseSenderNames reads id=name pairs and skips malformed entries`() {
-        assertEquals(
-            mapOf("U1" to "Panda", "U2" to "Mira (manda)"),
-            DecisionExtractionService.parseSenderNames("U1=Panda; U2=Mira (manda);broken;=x;"),
-        )
     }
 
     // --- extract() ---

@@ -1,5 +1,6 @@
 package me.gpipi.slack
 
+import me.gpipi.household.HouseholdMemberRepository
 import io.mockk.coVerify
 import io.mockk.mockk
 import java.util.UUID
@@ -46,6 +47,7 @@ class SlackInteractionHandlerTest : PersistenceTest() {
         eventRepo = CategorizationEventRepository(),
         shoppingService = ShoppingService(db, ShoppingRepository()),
         slack = slack,
+        members = HouseholdMemberRepository(),
     )
 
     private fun <T> query(block: () -> T): T = runBlocking { dbQuery(db) { block() } }

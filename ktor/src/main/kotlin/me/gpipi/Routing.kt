@@ -59,6 +59,7 @@ import me.gpipi.training.google.GoogleDriveSheetClient
 import me.gpipi.training.google.GoogleOAuthClient
 import me.gpipi.training.google.GoogleTrainingSheetGateway
 import me.gpipi.training.google.googleSettings
+import me.gpipi.household.HouseholdMemberRepository
 import me.gpipi.training.imports.ProgramFromSheetRepository
 import me.gpipi.training.imports.ProgramFromSheetService
 import me.gpipi.training.imports.TrainingImportRepository
@@ -158,7 +159,6 @@ fun Application.configureRouting() {
                 openRouterKey,
                 cfg.property("openrouter.decisionModel").getString(),
             ),
-            senderNames = DecisionExtractionService.parseSenderNames(cfg.property("slack.senderNames").getString()),
             fallback = extractionService,
         )
         else -> error("OPENROUTER_EXPENSE_EXTRACTOR must be 'decisions' or 'chat', got '$expenseExtractorKind'")
@@ -202,9 +202,11 @@ fun Application.configureRouting() {
     )
 
     val webBaseUrl = cfg.property("web.baseUrl").getString()
+    val householdMembers = HouseholdMemberRepository()
     val eventHandler = SlackEventHandler(
         db = db,
         inboundRepo = inboundRepo,
+        members = householdMembers,
         commands = listOf(
             HelpCommand(slack),
             OpenBudgetCommand(authService, slack, webBaseUrl),
@@ -232,7 +234,8 @@ fun Application.configureRouting() {
         inboundRepo = InboundRepository(),
         eventRepo = CategorizationEventRepository(),
         shoppingService = shoppingService,
-        slack = slack
+        slack = slack,
+        members = householdMembers,
     )
 
     val isDev = cfg.propertyOrNull("app.env")?.getString().equals("DEV", ignoreCase = true)
